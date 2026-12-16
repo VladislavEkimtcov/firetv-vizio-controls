@@ -84,7 +84,7 @@ public final class Main extends Activity {
   private static final long PASS_REPEAT_MS = 450L;
   private static final long PASS_IDLE_MS = 120_000L;
 
-  private enum Layer { NONE, PICKER, GUIDE, SETTINGS, CONFIRM, PASS, MANUAL }
+  private enum Layer { NONE, PICKER, GUIDE, SETTINGS, CONFIRM, PASS, MANUAL, FOLLOW_UP }
 
   private static final class ManualTarget {
     final String title;
@@ -255,6 +255,7 @@ public final class Main extends Activity {
       case SETTINGS:
       case CONFIRM:
       case MANUAL:
+      case FOLLOW_UP:
         closeOverlay();
         return;
       case PASS:
@@ -753,9 +754,9 @@ public final class Main extends Activity {
     });
     t.setOnClickListener(v -> {
       if (a.confirm) {
-        confirm(a.title + "?", a.explanation, a.title, () -> send(a.code, a.title, s));
+        confirm(a.title + "?", a.explanation, a.title, () -> sendAndFollowUp(a, s));
       } else {
-        send(a.code, a.title, s);
+        sendAndFollowUp(a, s);
       }
     });
     return t;
@@ -862,20 +863,25 @@ public final class Main extends Activity {
         showCode(code.label, code, st.explanation + count, mt);
       }
     });
-    k.setOnClickListener(v -> step(st, up, s, value));
+    bindRepeatableSelect(k, () -> step(st, up, s, value));
+    return k;
+  }
+
+  /** Fires action on click, and repeats at most every REPEAT_MS while OK is held down. */
+  private void bindRepeatableSelect(View v, final Runnable action) {
+    v.setOnClickListener(view -> action.run());
     // Holding OK repeats, at most every REPEAT_MS; the key-up is eaten so it doesn't click again.
-    k.setOnKeyListener((v, keyCode, e) -> {
+    v.setOnKeyListener((view, keyCode, e) -> {
       if (!isSelectKey(keyCode)) return false;
       if (e.getAction() == KeyEvent.ACTION_DOWN) {
         long now = SystemClock.uptimeMillis();
         if (e.getRepeatCount() == 0 || now - lastRepeatAt >= REPEAT_MS) {
           lastRepeatAt = now;
-          step(st, up, s, value);
+          action.run();
         }
       }
       return true;
     });
-    return k;
   }
 
   private void step(Catalog.Stepper st, boolean up, Ui.Surface s, TextView value) {
@@ -1014,6 +1020,12 @@ public final class Main extends Activity {
 
   // ---------------------------------------------------------------------------------------------
   // Sending
+
+  private void sendAndFollowUp(Catalog.Action a, Ui.Surface s) {
+    if (send(a.code, a.title, s) && a.followUp != null) {
+      openFollowUp(a);
+    }
+  }
 
   /** Sends one code; true if it went out (instantly). */
   private boolean send(Catalog.Code code, String what, Ui.Surface s) {
@@ -1800,6 +1812,132 @@ public final class Main extends Activity {
     layerView.addView(card, new FrameLayout.LayoutParams(dp(500), WRAP, Gravity.CENTER));
     showOverlay(Layer.CONFIRM, layerView, false);
     cancel.requestFocus();
+  }
+
+  // --- follow-up pop-up --------------------------------------------------------------------------
+
+  private void openFollowUp(final Catalog.Action a) {
+    final Catalog.FollowUp fu = a.followUp;
+    FrameLayout layerView = new FrameLayout(this);
+    View scrim = new View(this);
+    scrim.setBackgroundColor(SCRIM);
+    layerView.addView(scrim, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+    LinearLayout card = col(this);
+    card.setClipChildren(false);
+    card.setClipToPadding(false);
+    GradientDrawable bg = round(PANEL, 24);
+    bg.setStroke(dp(1), STROKE);
+    card.setBackground(bg);
+    card.setPadding(dp(30), dp(26), dp(26), dp(22));
+
+    card.addView(eyebrow(this, "Follow-up controls"));
+    LinearLayout titleRow = row(this);
+    titleRow.addView(oneLine(text(this, fu.title, 22, TEXT, LIGHT)), lp(0, WRAP, 1f));
+    titleRow.addView(hexBadge(a.code), margins(lp(WRAP, WRAP), dp(12), 0, 0, 0));
+    card.addView(titleRow, margins(lp(MATCH, WRAP), 0, dp(6), 0, 0));
+
+    card.addView(lines(text(this, fu.hint, 13.5f, TEXT_2, REGULAR), 3),
+        margins(lp(MATCH, WRAP), 0, dp(10), 0, 0));
+
+    LinearLayout statusBar = row(this);
+    statusBar.setPadding(dp(14), dp(10), dp(14), dp(10));
+    statusBar.setBackground(round(SURFACE, 12));
+    final View statusDot = new View(this);
+    statusDot.setBackground(Ui.dot(ACCENT, 8));
+    statusBar.addView(statusDot, lp(dp(8), dp(8)));
+    final TextView statusLine = oneLine(text(this, "Sent " + a.title + " · " + a.code.hex(), 12.5f, TEXT_2, REGULAR));
+    statusBar.addView(statusLine, margins(lp(0, WRAP, 1f), dp(10), 0, 0, 0));
+
+    final int[] lastPair = {-1};
+    final int[] streak = {0};
+
+    LinearLayout grid = col(this);
+    grid.setClipChildren(false);
+    grid.setClipToPadding(false);
+    View firstBtn = null;
+    for (int i = 0; i < fu.buttons.size(); i += 2) {
+      LinearLayout r = new LinearLayout(this);
+      r.setOrientation(LinearLayout.HORIZONTAL);
+      r.setClipChildren(false);
+      r.setClipToPadding(false);
+      for (int k = 0; k < 2; k++) {
+        if (i + k < fu.buttons.size()) {
+          final Catalog.FollowUpButton btn = fu.buttons.get(i + k);
+          LinearLayout tile = col(this);
+          tile.setId(View.generateViewId());
+          tile.setPadding(dp(20), dp(14), dp(18), dp(14));
+          tile.addView(oneLine(text(this, btn.label, 16, TEXT, MEDIUM)));
+          tile.addView(oneLine(text(this, btn.caption + " · " + String.format(Locale.US, "0x%02X", btn.code.cmd),
+              11.5f, TEXT_3, REGULAR)), margins(lp(WRAP, WRAP), 0, dp(4), 0, 0));
+          final Ui.Surface bs = new Ui.Surface(16, 5).colors(SURFACE_2, SURFACE_FOCUS);
+          bindFocus(tile, bs, 1.04f, null);
+          Runnable trigger = () -> {
+            if (send(btn.code, btn.label, bs)) {
+              if (lastPair[0] == btn.code.pair()) {
+                streak[0]++;
+              } else {
+                lastPair[0] = btn.code.pair();
+                streak[0] = 1;
+              }
+              statusDot.setBackground(Ui.dot(GOOD, 8));
+              String count = streak[0] > 1 ? "  ×" + streak[0] : "";
+              statusLine.setTextColor(TEXT);
+              statusLine.setText("Sent " + btn.label + count + " · " + btn.code.hex());
+            } else {
+              statusDot.setBackground(Ui.dot(BAD, 8));
+              statusLine.setTextColor(BAD);
+              statusLine.setText(statusTitle.getText() + " — " + statusBody.getText());
+            }
+          };
+          if (btn.repeat) {
+            bindRepeatableSelect(tile, trigger);
+          } else {
+            tile.setOnClickListener(v -> trigger.run());
+          }
+          if (firstBtn == null) firstBtn = tile;
+          r.addView(tile, lp(0, MATCH, 1f));
+        } else {
+          r.addView(new View(this), lp(0, MATCH, 1f));
+        }
+      }
+      grid.addView(r, lp(MATCH, WRAP));
+    }
+    card.addView(grid, margins(lp(MATCH, WRAP), -dp(5), dp(14), -dp(5), 0));
+    card.addView(statusBar, margins(lp(MATCH, WRAP), 0, dp(10), 0, 0));
+
+    LinearLayout bottom = row(this);
+    bottom.setClipChildren(false);
+    bottom.setClipToPadding(false);
+    LinearLayout resend = chip(0, "Re-send " + a.title, false, null);
+    final Ui.Surface rs = (Ui.Surface) resend.getBackground();
+    resend.setOnClickListener(v -> {
+      if (send(a.code, a.title, rs)) {
+        lastPair[0] = -1;
+        streak[0] = 0;
+        statusDot.setBackground(Ui.dot(ACCENT, 8));
+        statusLine.setTextColor(TEXT);
+        statusLine.setText("Re-sent " + a.title + " · " + a.code.hex());
+      } else {
+        statusDot.setBackground(Ui.dot(BAD, 8));
+        statusLine.setTextColor(BAD);
+        statusLine.setText(statusTitle.getText() + " — " + statusBody.getText());
+      }
+    });
+    bottom.addView(resend);
+    bottom.addView(new View(this), lp(0, 1, 1f));
+    LinearLayout close = chip(0, "Close", false, null);
+    close.setOnClickListener(v -> closeOverlay());
+    bottom.addView(close);
+    card.addView(bottom, margins(lp(MATCH, WRAP), -dp(4), dp(16), -dp(4), -dp(4)));
+
+    layerView.addView(card, new FrameLayout.LayoutParams(dp(560), WRAP, Gravity.CENTER));
+    showOverlay(Layer.FOLLOW_UP, layerView, false);
+    if (firstBtn != null) {
+      firstBtn.requestFocus();
+    } else {
+      close.requestFocus();
+    }
   }
 
   // --- remote pass-through -----------------------------------------------------------------------

@@ -110,6 +110,19 @@ public final class NecIrTest {
               check(s.code.addr == p.address, p.id + " preset code address");
             }
           }
+          if (c instanceof Catalog.Action && ((Catalog.Action) c).followUp != null) {
+            Catalog.FollowUp fu = ((Catalog.Action) c).followUp;
+            text(fu.title, 2, 60, p.id + "/" + c.id + " follow-up title");
+            text(fu.hint, 12, 220, p.id + "/" + c.id + " follow-up hint");
+            check(!fu.buttons.isEmpty(), p.id + "/" + c.id + " follow-up has buttons");
+            for (Catalog.FollowUpButton b : fu.buttons) {
+              text(b.label, 1, 28, p.id + "/" + c.id + " follow-up button label");
+              text(b.caption, 1, 40, p.id + "/" + c.id + " follow-up button caption");
+              check(b.code != null, p.id + "/" + c.id + " follow-up code non-null");
+              check(known.contains(b.code.pair()), p.id + " follow-up code " + b.label + " in captures");
+              check(b.code.addr == p.address, p.id + " follow-up code address");
+            }
+          }
         }
         for (Catalog.Code code : Catalog.Profile.codesOf(cat)) {
           total++;

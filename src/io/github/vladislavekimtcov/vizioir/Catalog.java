@@ -114,16 +114,50 @@ public final class Catalog {
     }
   }
 
+  /** Follow-up button served in a pop-up after an action enters a temporary mode. */
+  public static final class FollowUpButton {
+    public final String label;
+    public final String caption;
+    public final Code code;
+    public final boolean repeat;
+
+    FollowUpButton(String label, String caption, Code code, boolean repeat) {
+      this.label = label;
+      this.caption = caption;
+      this.code = code;
+      this.repeat = repeat;
+    }
+  }
+
+  /** Pop-up prompt + buttons shown right after an action that requires follow-up presses. */
+  public static final class FollowUp {
+    public final String title;
+    public final String hint;
+    public final List<FollowUpButton> buttons;
+
+    FollowUp(String title, String hint, FollowUpButton... buttons) {
+      this.title = title;
+      this.hint = hint;
+      this.buttons = Collections.unmodifiableList(Arrays.asList(buttons));
+    }
+  }
+
   /** One code on one tile. */
   public static final class Action extends Control {
     public final Code code;
     public final boolean confirm;
+    public final FollowUp followUp;
 
     Action(Code code, boolean confirm) {
+      this(code, confirm, null);
+    }
+
+    Action(Code code, boolean confirm, FollowUp followUp) {
       super(String.format(Locale.US, "a%02x%02x", code.addr, code.cmd),
           code.label, code.caption, code.explanation, code.manual);
       this.code = code;
       this.confirm = confirm;
+      this.followUp = followUp;
     }
   }
 
@@ -399,6 +433,10 @@ public final class Catalog {
 
   private static Action act(Code c) {
     return new Action(c, false);
+  }
+
+  private static Action act(Code c, FollowUp followUp) {
+    return new Action(c, false, followUp);
   }
 
   private static Action confirm(Code c) {
@@ -720,20 +758,20 @@ public final class Catalog {
           + "• Single-LED bars (SB2020n-G6/H6): High-tone double beep = On · Low-tone double beep = Off.\n"
           + "• VHT510: Position 2 SRS LED cycles Blue (TruSurround HD) → Orange (WOW HD) → Off.",
           "Turn Off if dialogue or music sounds echoey or phasey."));
-  static final Code L_BASS = sb(0x02, "Bass", "Select, then Prev / Next",
-      "Opens Bass adjust mode; then press Next/Prev track to raise or lower. Center LEDs = 0.",
-      man("Enters Bass adjustment mode (does not change bass by itself). Immediately go to Power & volume and press Next track (0x8B) to raise or Previous track (0x8A) to lower while the Bass LEDs are showing.",
+  static final Code L_BASS = sb(0x02, "Bass", "Opens − / + pop-up",
+      "Opens Bass adjust mode and pops up − / + buttons right here before it times out. Center LEDs = 0.",
+      man("Enters Bass adjustment mode (does not change bass by itself). A pop-up opens with Lower (Previous track, 0x8A) and Raise (Next track, 0x8B) buttons so you can adjust immediately while the Bass LEDs are showing (also found in Power & volume).",
           "• 12-LED bars (SB3821-D6/C6, SB3220n-F6, S3821w-C0): Two center LEDs lit = level 0. Moves up/right as bass rises, down/left as it drops.\n"
           + "• 15-LED center bars (SB362An-F6): Three center LEDs lit = level 0.\n"
           + "• Single-LED bars (SB2020n-G6/H6): Medium single beep = mid (0) · High double beep = max · Low double beep = min.",
-          "On 2.1 bars like SB362An/SB2020n, adjusting Bass also adjusts the wireless subwoofer level."));
-  static final Code L_TREBLE = sb(0x03, "Treble", "Select, then Prev / Next",
-      "Opens Treble adjust mode; then press Next/Prev track to raise or lower. Center LEDs = 0.",
-      man("Enters Treble adjustment mode (does not change treble by itself). Immediately go to Power & volume and press Next track (0x8B) to raise or Previous track (0x8A) to lower while the Treble LEDs are showing.",
+          "On 2.1 bars like SB362An/SB2020n, adjusting Bass also adjusts the wireless subwoofer level. If the bar times out, press Re-send Bass in the pop-up."));
+  static final Code L_TREBLE = sb(0x03, "Treble", "Opens − / + pop-up",
+      "Opens Treble adjust mode and pops up − / + buttons right here before it times out. Center LEDs = 0.",
+      man("Enters Treble adjustment mode (does not change treble by itself). A pop-up opens with Lower (Previous track, 0x8A) and Raise (Next track, 0x8B) buttons so you can adjust immediately while the Treble LEDs are showing (also found in Power & volume).",
           "• 12-LED bars (SB3821-D6/C6, SB3220n-F6, S3821w-C0): Two center LEDs lit = level 0. Moves up/right as treble rises, down/left as it drops.\n"
           + "• 15-LED center bars (SB362An-F6): Three center LEDs lit = level 0.\n"
           + "• Single-LED bars (SB2020n-G6/H6): Medium single beep = mid (0) · High double beep = max · Low double beep = min.",
-          "If you wait too long before pressing Next/Previous, the bar exits Treble mode back to normal."));
+          "If you wait too long before pressing Lower/Raise, the bar exits Treble mode back to normal — press Re-send Treble in the pop-up to enter it again."));
   static final Code L_INPUT = sb(0x44, "Input", "Cycle inputs",
       "Steps forward to the next input (rotating cycle). LED bar position or color shows the active input.",
       man("Rotating toggle: each press advances one input and wraps back to the first input at the end of the list. (Holding INPUT for 3–4 s on the original remote enables auto input search; instant IR sends one step.)",
@@ -1006,7 +1044,16 @@ public final class Catalog {
       0x00,
       Arrays.asList(
           new Category("sound", "Sound", "The original remote's toggle buttons", Icon.SOUND,
-              act(L_EQ), act(L_TRUVOL), act(L_SURROUND), act(L_BASS), act(L_TREBLE), SUB_PLAIN),
+              act(L_EQ), act(L_TRUVOL), act(L_SURROUND),
+              act(L_BASS, new FollowUp("Bass adjust mode",
+                  "Press − or + while the bar's Bass LEDs are lit (center LEDs = 0). Hold OK to repeat; if it times out, press Re-send Bass.",
+                  new FollowUpButton("−  Lower", "Previous track", L_PREV, true),
+                  new FollowUpButton("+  Raise", "Next track", L_NEXT, true))),
+              act(L_TREBLE, new FollowUp("Treble adjust mode",
+                  "Press − or + while the bar's Treble LEDs are lit (center LEDs = 0). Hold OK to repeat; if it times out, press Re-send Treble.",
+                  new FollowUpButton("−  Lower", "Previous track", L_PREV, true),
+                  new FollowUpButton("+  Raise", "Next track", L_NEXT, true))),
+              SUB_PLAIN),
           new Category("inputs", "Inputs", "Input and Bluetooth", Icon.INPUTS,
               act(L_INPUT), act(L_BT)),
           new Category("power", "Power & volume", "Power, volume and Bluetooth/USB playback", Icon.POWER,
