@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Host tests: NEC encoding, KeyMapService payloads, the catalog, and every code against tests/irdb.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
@@ -13,10 +14,10 @@ fi
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/vizio-ir-test.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
-"$JAVA_HOME/bin/javac" --release 8 -Xlint:all -Werror -encoding UTF-8 \
+"$JAVA_HOME/bin/javac" --release 8 -Xlint:all -Xlint:-options -Werror -encoding UTF-8 \
   -d "$WORK" \
   src/io/github/vladislavekimtcov/vizioir/NecIr.java \
-  src/io/github/vladislavekimtcov/vizioir/VizioCodes.java \
+  src/io/github/vladislavekimtcov/vizioir/Catalog.java \
   tests/NecIrTest.java
 
-"$JAVA_HOME/bin/java" -cp "$WORK" io.github.vladislavekimtcov.vizioir.NecIrTest
+"$JAVA_HOME/bin/java" -cp "$WORK" io.github.vladislavekimtcov.vizioir.NecIrTest tests/irdb

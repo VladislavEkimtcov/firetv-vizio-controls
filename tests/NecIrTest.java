@@ -1,124 +1,295 @@
 package io.github.vladislavekimtcov.vizioir;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** Host-side unit tests for NEC IR encoding, KeyMapService payloads, and Vizio equipment catalog. */
+/**
+ * Host tests: NEC encoding and KeyMapService payloads, the catalog's structure and search, and every
+ * catalog code checked against the Flipper-IRDB captures in tests/irdb.
+ */
 public final class NecIrTest {
-  public static void main(String[] args) {
-    // 1. Verify NEC encoding matches upstream firetv-remote-tricks (addr=0x01, cmd=0x40).
-    String expectedPutrims =
+  private static int checks;
+
+  public static void main(String[] args) throws IOException {
+    necEncoding();
+    payloads();
+    Map<String, Map<String, Set<Integer>>> irdb = loadIrdb(Paths.get(args.length > 0 ? args[0] : "tests/irdb"));
+    int codes = catalog(irdb);
+    search();
+    System.out.println("NecIrTest: all " + checks + " checks passed ("
+        + Catalog.PROFILES.size() + " device families, " + modelCount() + " models, "
+        + codes + " codes, each found in the Flipper-IRDB captures)");
+  }
+
+  // --- encoding --------------------------------------------------------------------------------
+
+  private static void necEncoding() {
+    // Byte-exact against jsltodo-jpg/firetv-remote-tricks build_payload.py nec(0x01, 0x40).
+    String expected =
         "896s447s"
             + "55s168s55s55s55s55s55s55s55s55s55s55s55s55s55s55s"
             + "55s55s55s168s55s168s55s168s55s168s55s168s55s168s55s168s"
             + "55s55s55s55s55s55s55s55s55s55s55s55s55s168s55s55s"
             + "55s168s55s168s55s168s55s168s55s168s55s168s55s55s55s168s"
             + "55s4060s";
-    assertEq(expectedPutrims, NecIr.necTiming(0x01, 0x40), "necTiming(0x01, 0x40)");
+    eq(expected, NecIr.necTiming(0x01, 0x40), "necTiming(0x01, 0x40)");
+    check(!NecIr.necTiming(0x04, 0x08).equals(NecIr.necTiming(0x00, 0x08)), "address byte is encoded");
+  }
 
-    // 2. Verify InstantFire JSON shape for Vizio soundbar (0x00 / 0x8C) and Vizio TV (0x04 / 0x08).
+  private static void payloads() {
     String blast = NecIr.instantFireJson(0x00, 0x8C);
-    assertTrue(blast.startsWith("{\"InstantFire\":[{\"CommandType\":\"IR\","), "InstantFire prefix");
-    assertTrue(blast.contains("\"Frequency\":38028"), "Frequency");
-    assertTrue(blast.contains(NecIr.necTiming(0x00, 0x8C)), "EQ_DIRECT timing");
+    check(blast.startsWith("{\"InstantFire\":[{\"CommandType\":\"IR\","), "InstantFire prefix");
+    check(blast.contains("\"Frequency\":38028"), "38 kHz");
+    check(blast.contains(NecIr.necTiming(0x00, 0x8C)), "InstantFire carries the timing");
 
-    String tvBlast = NecIr.instantFireJson(0x04, 0x08);
-    assertTrue(tvBlast.contains(NecIr.necTiming(0x04, 0x08)), "Vizio TV Power timing");
-    assertTrue(!NecIr.necTiming(0x04, 0x08).equals(NecIr.necTiming(0x00, 0x08)),
-        "TV addr 0x04 differs from 0x00");
-
-    // 3. Verify TableUpdate omits BT_KEYPRESS on Power by default so Fire TV stays on.
-    Map<String, VizioCodes.Code> map = new LinkedHashMap<>();
-    map.put("Power", VizioCodes.EQ_DIRECT);
-    map.put("Mute", VizioCodes.TRUVOL_OFF);
+    Map<String, Catalog.Code> map = new LinkedHashMap<>();
+    map.put("Power", Catalog.EQ_DIRECT);
+    map.put("Mute", Catalog.TRUVOL_OFF);
     String noBt = NecIr.tableUpdateJson(map, false);
-    assertTrue(noBt.contains("\"Power\":[{\"CommandType\":\"IROptional\""), "Power IR");
-    assertTrue(!noBt.split("\"VolumeUp\"")[0].contains("BT_KEYPRESS"),
-        "Power has no BT_KEYPRESS when withBtPower=false");
-    assertTrue(noBt.contains("\"VolumeUp\":[{\"BTCommand\":\"BT_KEYPRESS\""), "Unmapped VolumeUp keeps BT");
+    check(noBt.contains("\"Power\":[{\"CommandType\":\"IROptional\""), "Power is IR");
+    check(!noBt.split("\"VolumeUp\"")[0].contains("BT_KEYPRESS"), "Power has no BT_KEYPRESS");
+    check(noBt.contains("\"VolumeUp\":[{\"BTCommand\":\"BT_KEYPRESS\""), "unmapped buttons keep BT");
+    check(NecIr.tableUpdateJson(map, true).split("\"VolumeUp\"")[0].contains("BT_KEYPRESS"),
+        "BT_KEYPRESS on Power when asked");
+    eq("{\"StateChanged\":{\"NewStateID\":\"" + NecIr.TABLE_ID + "\",\"ToggleBitRegister\":0}}",
+        NecIr.stateSwitchJson(), "stateSwitchJson");
+  }
 
-    // 4. Verify TableUpdate includes BT_KEYPRESS when explicitly requested.
-    String withBt = NecIr.tableUpdateJson(map, true);
-    assertTrue(withBt.split("\"VolumeUp\"")[0].contains("BT_KEYPRESS"), "Power includes BT when requested");
+  // --- catalog ---------------------------------------------------------------------------------
 
-    // 5. Verify StateChanged JSON.
-    assertEq(
-        "{\"StateChanged\":{\"NewStateID\":\"" + NecIr.TABLE_ID + "\",\"ToggleBitRegister\":0}}",
-        NecIr.stateSwitchJson(),
-        "stateSwitchJson");
+  private static int catalog(Map<String, Map<String, Set<Integer>>> irdb) {
+    check(Catalog.PROFILES.size() >= 6, "at least 6 families");
+    Set<String> ids = new HashSet<>();
+    int total = 0;
+    int tested = 0;
+    for (Catalog.Profile p : Catalog.PROFILES) {
+      check(ids.add(p.id), "duplicate profile id " + p.id);
+      check(eq(Catalog.findProfile(p.id), p), "findProfile(" + p.id + ")");
+      check(!p.models.isEmpty(), p.id + " lists models");
+      check(!p.categories.isEmpty(), p.id + " has categories");
+      if (p.tested()) tested++;
+      text(p.summary, 20, 120, p.id + " summary");
+      text(p.source, 20, 160, p.id + " source");
 
-    // 6. Verify all Vizio equipment profiles, unique (addr, cmd) per profile, tested flags & explanations.
-    assertTrue(VizioCodes.PROFILES.size() >= 6, "expected >=6 Vizio equipment profiles");
-    assertTrue(VizioCodes.M512A_H6.tested, "M512A_H6 marked tested");
-    assertTrue(VizioCodes.M512A_H6.testedStatus.contains("M512a-H6"), "testedStatus names M512a-H6");
-    assertEq(VizioCodes.M512A_H6, VizioCodes.findProfile("m512a_h6"), "findProfile(m512a_h6)");
-    assertEq(null, VizioCodes.findProfile("missing"), "findProfile(missing)");
+      String folder = p.kind == Catalog.Kind.SOUNDBAR ? "SoundBars" : p.kind == Catalog.Kind.TV ? "TVs" : "Blu-Ray";
+      Set<Integer> known = new HashSet<>();
+      for (Set<Integer> s : irdb.get(folder).values()) known.addAll(s);
+      check(!known.isEmpty(), "captures for " + folder);
 
-    // Verify profile search filtering.
-    assertEq(VizioCodes.PROFILES.size(), VizioCodes.filterProfiles("").size(), "empty filter");
-    assertEq(VizioCodes.PROFILES.size(), VizioCodes.filterProfiles("   ").size(), "blank filter");
-    assertEq(1, VizioCodes.filterProfiles("m512a").size(), "search m512a");
-    assertEq(VizioCodes.M512A_H6, VizioCodes.filterProfiles("m512a").get(0), "search m512a match");
-    assertEq(2, VizioCodes.filterProfiles("v51").size(), "search v51 matches M512a/V51x and V51");
-    assertEq(1, VizioCodes.filterProfiles("0x04").size(), "search 0x04 matches Vizio TV");
-    assertEq(VizioCodes.VIZIO_TV, VizioCodes.filterProfiles("0x04").get(0), "search 0x04 match");
-    assertEq(0, VizioCodes.filterProfiles("nonexistent-xyz").size(), "search miss");
-
-    Set<String> profileIds = new HashSet<>();
-    int totalCodes = 0;
-    for (VizioCodes.Profile profile : VizioCodes.PROFILES) {
-      assertTrue(profileIds.add(profile.id), "duplicate profile id: " + profile.id);
-      assertTrue(profile.name != null && !profile.name.trim().isEmpty(), "profile name");
-      assertTrue(profile.testedStatus != null && !profile.testedStatus.trim().isEmpty(), "testedStatus");
-      if (!profile.id.equals("m512a_h6")) {
-        assertTrue(!profile.tested, "only M512a-H6 should be marked tested: " + profile.id);
-      }
-
-      Set<Integer> seenPairs = new HashSet<>();
-      int profileCodes = 0;
-      for (VizioCodes.Section sec : profile.sections) {
-        for (VizioCodes.Code c : sec.codes) {
-          profileCodes++;
-          totalCodes++;
-          assertTrue(c.addr >= 0 && c.addr <= 0xFF, "addr range for " + c.id);
-          assertTrue(c.cmd >= 0 && c.cmd <= 0xFF, "cmd range for " + c.id);
-          int pair = ((c.addr & 0xFF) << 8) | (c.cmd & 0xFF);
-          assertTrue(seenPairs.add(pair), "duplicate (addr, cmd) in " + profile.id + " for " + c.id);
-          assertTrue(c.label != null && !c.label.trim().isEmpty(), "label for " + c.id);
-          assertTrue(c.detail != null && !c.detail.trim().isEmpty(), "detail for " + c.id);
-          assertTrue(
-              c.explanation != null
-                  && c.explanation.trim().length() >= 25
-                  && !c.explanation.trim().equals(c.label.trim()),
-              "explanation for " + profile.id + "/" + c.id);
+      Set<Integer> pairs = new HashSet<>();
+      Set<String> controlIds = new HashSet<>();
+      for (Catalog.Category cat : p.categories) {
+        check(!cat.controls.isEmpty(), p.id + "/" + cat.id + " has controls");
+        for (Catalog.Control c : cat.controls) {
+          if (c instanceof Catalog.Note) continue;
+          check(c instanceof Catalog.Action || controlIds.add(c.id), "duplicate control id " + p.id + "/" + c.id);
+          if (!(c instanceof Catalog.Keypad)) text(c.explanation, 12, 165, p.id + "/" + c.id + " explanation");
+          if (c instanceof Catalog.Preset) {
+            Catalog.Preset pr = (Catalog.Preset) c;
+            check(pr.steps.size() >= 2, pr.id + " has steps");
+            for (Catalog.Step s : pr.steps) {
+              check(known.contains(s.code.pair()), p.id + " preset code " + s.label + " in captures");
+              check(s.code.addr == p.address, p.id + " preset code address");
+            }
+          }
+        }
+        for (Catalog.Code code : Catalog.Profile.codesOf(cat)) {
+          total++;
+          check(pairs.add(code.pair()), "duplicate code " + code.label + " " + code.hex() + " in " + p.id);
+          check(code.addr == p.address, p.id + "/" + code.label + " address");
+          check(known.contains(code.pair()), p.id + "/" + code.label + " " + code.hex() + " not in any " + folder + " capture");
+          text(code.label, 1, 28, p.id + " label");
+          text(code.explanation, 12, 165, p.id + "/" + code.label + " explanation");
+          check(!code.explanation.trim().equalsIgnoreCase(code.label.trim()), "explanation is not the label");
         }
       }
-      assertTrue(profileCodes >= 10, "expected >=10 codes in " + profile.id);
+      for (Map.Entry<Catalog.Key, Catalog.Code> e : p.keys.entrySet()) {
+        check(known.contains(e.getValue().pair()), p.id + " pass-through " + e.getKey() + " in captures");
+        check(e.getValue().addr == p.address, p.id + " pass-through address");
+      }
+      boolean hasPass = false;
+      for (Catalog.Category cat : p.categories) {
+        for (Catalog.Control c : cat.controls) hasPass |= c instanceof Catalog.PassThrough;
+      }
+      check(hasPass == !p.keys.isEmpty(), p.id + ": pass-through card iff keys");
+    }
+    eq(1, tested, "exactly one family is marked tested");
+    check(Catalog.BAR_51.tested() && Catalog.BAR_51.testedOn.equals("M512a-H6"), "tested on M512a-H6");
 
-      for (VizioCodes.Preset p : profile.presets) {
-        assertTrue(!p.steps.isEmpty(), "preset steps non-empty: " + p.title);
-        assertTrue(p.explanation != null && p.explanation.trim().length() >= 25,
-            "preset explanation: " + p.title);
-        if (p.supportsFlash4Button) {
-          assertTrue(p.steps.size() <= 4, "4-button flash preset <=4 steps: " + p.title);
+    // The codes the app is for, by name in the source files.
+    Map<String, Set<Integer>> bars = irdb.get("SoundBars");
+    named(bars, "Vizio_V51-H6.ir", "EQ_DIRECT", Catalog.EQ_DIRECT);
+    named(bars, "Vizio_V51-H6.ir", "VRTX_OFF", Catalog.VX_OFF);
+    named(bars, "Vizio_V51-H6.ir", "TRUVOL_OFF", Catalog.TRUVOL_OFF);
+    named(bars, "Vizio_V51-H6.ir", "NIGHT_OFF", Catalog.NIGHT_OFF);
+    named(bars, "Vizio_V51-H6.ir", "RST_AUDIO", Catalog.RESET_AUDIO);
+    named(bars, "Vizio_V51-H6.ir", "INFO", Catalog.INFO);
+    named(bars, "Vizio_V51x-J6.ir", "Height Off", Catalog.HEIGHT_OFF);
+    named(bars, "Vizio_V51-H6.ir", "CENTER-", Catalog.CENTER_DN);
+    named(bars, "Vizio_V51-H6.ir", "ECOPWR_ON", Catalog.ECO_ON);
+    Map<String, Set<Integer>> tvs = irdb.get("TVs");
+    named(tvs, "VIZIO_Discrete.ir", "PWR+", Catalog.TV_ON);
+    named(tvs, "VIZIO_Discrete.ir", "PWR-", Catalog.TV_OFF);
+    named(tvs, "VIZIO_Discrete.ir", "HDMI4", Catalog.TV_HDMI4);
+    named(tvs, "Vizio_V405-H19.ir", "HDMI 1", Catalog.TV_HDMI1);
+    named(tvs, "Vizio_XRT136.ir", "Menu", Catalog.TV_MENU);
+
+    // Safety: the destructive code only behind a confirmation, never in a preset.
+    for (Catalog.Profile p : Catalog.PROFILES) {
+      for (Catalog.Category cat : p.categories) {
+        for (Catalog.Control c : cat.controls) {
+          if (c instanceof Catalog.Action && ((Catalog.Action) c).code.pair() == Catalog.RESET_ALL.pair()
+              && p.kind == Catalog.Kind.SOUNDBAR) {
+            check(((Catalog.Action) c).confirm, p.id + " factory reset asks first");
+          }
+          if (c instanceof Catalog.Preset) {
+            for (Catalog.Step s : ((Catalog.Preset) c).steps) {
+              check(s.code.pair() != Catalog.RESET_ALL.pair() || p.kind != Catalog.Kind.SOUNDBAR,
+                  p.id + " preset " + c.id + " must not factory-reset");
+            }
+          }
         }
       }
     }
-
-    System.out.println(
-        "NecIrTest: all checks passed (" + VizioCodes.PROFILES.size()
-            + " profiles, " + totalCodes + " profile code entries verified)");
+    check(Catalog.RESET_AUDIO.resets && Catalog.RESET_ALL.resets, "resets are flagged");
+    eq(Catalog.BAR_51, Catalog.findProfile("v51_h6"), "0.2.x id v51_h6");
+    eq(Catalog.BAR_CLASSIC, Catalog.findProfile("sb3651_e6"), "0.2.x id sb3651_e6");
+    eq(Catalog.BAR_COMPACT, Catalog.findProfile("sb362an_f6"), "0.2.x id sb362an_f6");
+    eq(null, Catalog.findProfile("missing"), "unknown id");
+    eq(Catalog.VX_OFF.pair(), Catalog.BAR_51.choiceFor(Catalog.VX_OFF).options.get(0).code.pair(), "choiceFor");
+    return total;
   }
 
-  private static void assertEq(Object expected, Object actual, String msg) {
-    if (expected == null ? actual != null : !expected.equals(actual)) {
-      throw new AssertionError(msg + ": expected=" + expected + " actual=" + actual);
+  private static void search() {
+    eq(Catalog.PROFILES.size(), Catalog.search("").size(), "empty search");
+    eq(Catalog.PROFILES.size(), Catalog.search("   ").size(), "blank search");
+    only("m512a", Catalog.BAR_51);
+    only("M512A-H6", Catalog.BAR_51);
+    only("m512a h6", Catalog.BAR_51);
+    only("v51", Catalog.BAR_51);
+    only("elevate", Catalog.BAR_51);
+    only("v21", Catalog.BAR_21);
+    only("sb3651-e6", Catalog.BAR_CLASSIC);
+    check(Catalog.search("sb3651").contains(Catalog.BAR_CLASSIC), "prefix sb3651 includes SB-series");
+    only("xrs321", Catalog.BAR_COMPACT);
+    only("0x04", Catalog.TV);
+    only("smartcast", Catalog.TV);
+    only("vbr333", Catalog.BLURAY);
+    eq(0, Catalog.search("nonexistent-xyz").size(), "search miss");
+    eq("M512a-H6", Catalog.BAR_51.matchedModel("m512a"), "matched model");
+    eq("SB3651-E6", Catalog.BAR_CLASSIC.matchedModel("sb 3651"), "matched model, spaced");
+    eq(null, Catalog.BAR_51.matchedModel(""), "no matched model for blank");
+  }
+
+  private static void only(String q, Catalog.Profile p) {
+    List<Catalog.Profile> r = Catalog.search(q);
+    eq(1, r.size(), "search '" + q + "' count");
+    eq(p, r.get(0), "search '" + q + "'");
+  }
+
+  private static int modelCount() {
+    int n = 0;
+    for (Catalog.Profile p : Catalog.PROFILES) n += p.models.size();
+    return n;
+  }
+
+  // --- Flipper-IRDB ----------------------------------------------------------------------------
+
+  /** folder -> file -> NEC (addr << 8 | cmd) pairs; and name lookups via NAMES. */
+  private static final Map<String, Map<String, Integer>> NAMES = new HashMap<>();
+
+  private static Map<String, Map<String, Set<Integer>>> loadIrdb(Path dir) throws IOException {
+    Map<String, Map<String, Set<Integer>>> out = new HashMap<>();
+    try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir, "*.ir")) {
+      for (Path f : ds) {
+        String fn = f.getFileName().toString();
+        String folder = fn.substring(0, fn.indexOf("--"));
+        String file = fn.substring(fn.indexOf("--") + 2);
+        Set<Integer> pairs = new HashSet<>();
+        Map<String, Integer> names = new HashMap<>();
+        String name = null;
+        String addr = null;
+        for (String line : Files.readAllLines(f, StandardCharsets.UTF_8)) {
+          line = line.trim();
+          if (line.startsWith("name:")) {
+            name = line.substring(5).trim();
+            addr = null;
+          } else if (line.startsWith("address:")) {
+            addr = line.substring(8).trim();
+          } else if (line.startsWith("command:") && addr != null && name != null) {
+            int a = Integer.parseInt(addr.split("\\s+")[0], 16);
+            int c = Integer.parseInt(line.substring(8).trim().split("\\s+")[0], 16);
+            pairs.add((a << 8) | c);
+            names.put(name, (a << 8) | c);
+          } else if (line.startsWith("data:") && name != null) {
+            Integer pair = rawNec(line.substring(5).trim());
+            if (pair != null) {
+              pairs.add(pair);
+              names.put(name, pair);
+            }
+          }
+        }
+        out.computeIfAbsent(folder, k -> new HashMap<>()).put(file, pairs);
+        NAMES.put(file, names);
+      }
     }
+    for (String folder : new String[] {"SoundBars", "TVs", "Blu-Ray"}) {
+      check(out.containsKey(folder), "tests/irdb has " + folder + " captures");
+    }
+    return out;
   }
 
-  private static void assertTrue(boolean cond, String msg) {
+  /** Decodes a raw 38 kHz NEC frame (9 ms mark, 4.5 ms space, 32 bits LSB first). */
+  private static Integer rawNec(String data) {
+    String[] parts = data.split("\\s+");
+    if (parts.length < 67) return null;
+    int[] d = new int[parts.length];
+    for (int i = 0; i < parts.length; i++) d[i] = Integer.parseInt(parts[i]);
+    if (d[0] < 7000 || d[0] > 10000 || d[1] < 3500 || d[1] > 5000) return null;
+    int[] bytes = new int[4];
+    for (int bit = 0; bit < 32; bit++) {
+      if (d[3 + 2 * bit] > 1100) bytes[bit / 8] |= 1 << (bit % 8);
+    }
+    if ((bytes[2] ^ bytes[3]) != 0xFF) return null;
+    return (bytes[0] << 8) | bytes[2];
+  }
+
+  private static void named(Map<String, Set<Integer>> folder, String file, String name, Catalog.Code code) {
+    check(folder.containsKey(file), "capture " + file);
+    Integer pair = NAMES.get(file).get(name);
+    check(pair != null, file + " has '" + name + "'");
+    eq(String.format(Locale.US, "%04X", pair), String.format(Locale.US, "%04X", code.pair()),
+        file + " '" + name + "' = " + code.label);
+  }
+
+  // --- asserts ---------------------------------------------------------------------------------
+
+  private static void text(String s, int min, int max, String what) {
+    check(s != null && s.trim().length() >= min, what + " too short: " + s);
+    check(s.length() <= max, what + " longer than " + max + " (" + s.length() + "): " + s);
+  }
+
+  private static boolean eq(Object a, Object b) {
+    return a == null ? b == null : a.equals(b);
+  }
+
+  private static void eq(Object expected, Object actual, String msg) {
+    check(eq(expected, actual), msg + ": expected=" + expected + " actual=" + actual);
+  }
+
+  private static void check(boolean cond, String msg) {
+    checks++;
     if (!cond) throw new AssertionError(msg);
   }
 }

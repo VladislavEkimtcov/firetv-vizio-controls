@@ -1,392 +1,1186 @@
 package io.github.vladislavekimtcov.vizioir;
 
+import static io.github.vladislavekimtcov.vizioir.Ui.ACCENT;
+import static io.github.vladislavekimtcov.vizioir.Ui.ACCENT_2;
+import static io.github.vladislavekimtcov.vizioir.Ui.BAD;
+import static io.github.vladislavekimtcov.vizioir.Ui.CLEAR;
+import static io.github.vladislavekimtcov.vizioir.Ui.GOOD;
+import static io.github.vladislavekimtcov.vizioir.Ui.LIGHT;
+import static io.github.vladislavekimtcov.vizioir.Ui.MATCH;
+import static io.github.vladislavekimtcov.vizioir.Ui.MEDIUM;
+import static io.github.vladislavekimtcov.vizioir.Ui.MONO;
+import static io.github.vladislavekimtcov.vizioir.Ui.PANEL;
+import static io.github.vladislavekimtcov.vizioir.Ui.REGULAR;
+import static io.github.vladislavekimtcov.vizioir.Ui.SCRIM;
+import static io.github.vladislavekimtcov.vizioir.Ui.STROKE;
+import static io.github.vladislavekimtcov.vizioir.Ui.SURFACE;
+import static io.github.vladislavekimtcov.vizioir.Ui.SURFACE_2;
+import static io.github.vladislavekimtcov.vizioir.Ui.SURFACE_FOCUS;
+import static io.github.vladislavekimtcov.vizioir.Ui.TEXT;
+import static io.github.vladislavekimtcov.vizioir.Ui.TEXT_2;
+import static io.github.vladislavekimtcov.vizioir.Ui.TEXT_3;
+import static io.github.vladislavekimtcov.vizioir.Ui.WRAP;
+import static io.github.vladislavekimtcov.vizioir.Ui.alpha;
+import static io.github.vladislavekimtcov.vizioir.Ui.bindFocus;
+import static io.github.vladislavekimtcov.vizioir.Ui.col;
+import static io.github.vladislavekimtcov.vizioir.Ui.dp;
+import static io.github.vladislavekimtcov.vizioir.Ui.eyebrow;
+import static io.github.vladislavekimtcov.vizioir.Ui.gradient;
+import static io.github.vladislavekimtcov.vizioir.Ui.icon;
+import static io.github.vladislavekimtcov.vizioir.Ui.lines;
+import static io.github.vladislavekimtcov.vizioir.Ui.lp;
+import static io.github.vladislavekimtcov.vizioir.Ui.margins;
+import static io.github.vladislavekimtcov.vizioir.Ui.oneLine;
+import static io.github.vladislavekimtcov.vizioir.Ui.ring;
+import static io.github.vladislavekimtcov.vizioir.Ui.round;
+import static io.github.vladislavekimtcov.vizioir.Ui.row;
+import static io.github.vladislavekimtcov.vizioir.Ui.text;
+
 import android.app.Activity;
 import android.content.Context;
-import android.content.SharedPreferences;
-import android.graphics.Typeface;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.PorterDuff;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Editable;
-import android.text.TextUtils;
+import android.text.InputType;
 import android.text.TextWatcher;
+import android.view.FocusFinder;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
-/** D-pad Fire TV UI for blasting or flashing Vizio NEC IR commands across equipment profiles. */
+/**
+ * The whole app: a category rail, the selected category's controls, a footer that explains the
+ * focused control, and overlays for picking the device, the code reference, settings, confirmations
+ * and remote pass-through. Every code goes out through the Fire TV remote's own IR LED.
+ */
 public final class Main extends Activity {
-  private static final String PREFS_NAME = "vizio_ir_prefs";
-  private static final String PREF_PROFILE_ID = "selected_profile_id";
+  /** KeyMapService fires one code per ~450 ms (logged on an AFTHY7ABBA); faster repeats only queue up. */
+  private static final long REPEAT_MS = 450L;
+  private static final long PASS_REPEAT_MS = 450L;
+  private static final long PASS_IDLE_MS = 120_000L;
 
-  private static final int BG = 0xFF0E131A;
-  private static final int CARD_BG = 0xFF17202B;
-  private static final int CARD_FOCUS_BG = 0xFF233245;
-  private static final int PRESET_BG = 0xFF182635;
-  private static final int BORDER_IDLE = 0xFF283546;
-  private static final int BORDER_FOCUS = 0xFFF59E0B;
-  private static final int TEXT_PRIMARY = 0xFFF1F5F9;
-  private static final int TEXT_SECONDARY = 0xFF94A3B8;
-  private static final int TEXT_ACCENT = 0xFF38BDF8;
-  private static final int TEXT_TESTED = 0xFF34D399;
-  private static final int STATUS_BG = 0xFF131B25;
-  private static final int EXPLAIN_BG = 0xFF101923;
-  private static final int EXPLAIN_BORDER = 0xFF2B4159;
-
-  private static final long BLAST_GAP_MS = 800L;
-  private static final long FLASH_SWITCH_DELAY_MS = 6500L;
+  private enum Layer { NONE, PICKER, GUIDE, SETTINGS, CONFIRM, PASS }
 
   private final Handler handler = new Handler(Looper.getMainLooper());
-  private boolean flashPowerMode;
-  private boolean busy;
-  private boolean firstLoadPicker;
-  private String remoteMac;
-  private VizioCodes.Profile activeProfile;
+  private Prefs prefs;
+  private Sender sender;
+  private Catalog.Profile profile;
+  private String deviceLabel;
+  private boolean firstRun;
+  private int categoryIndex = -1;
 
-  private View mainContainer;
-  private View guideOverlay;
-  private View pickerOverlay;
-  private View lastMainFocus;
+  private FrameLayout root;
+  private LinearLayout mainLayer;
+  private Layer layer = Layer.NONE;
+  private View overlay;
+  private View focusBeforeOverlay;
 
-  private TextView deviceSubtitleView;
-  private TextView remoteView;
-  private TextView deviceBtn;
-  private TextView guideBtn;
-  private TextView modeBtn;
-  private TextView statusView;
-  private ScrollView mainScroll;
-  private LinearLayout mainBody;
-  private TextView explainTitleView;
-  private TextView explainMetaView;
-  private TextView explainBodyView;
-  private View firstControlCard;
+  private LinearLayout rail;
+  private final List<View> railItems = new ArrayList<>();
+  private final List<Ui.Surface> railSurfaces = new ArrayList<>();
+  private final List<TextView> railLabels = new ArrayList<>();
+  private final List<ImageView> railIcons = new ArrayList<>();
+  private View remoteDot;
+  private TextView remoteLine;
 
-  private TextView guideSubtitleView;
-  private TextView closeGuideBtn;
-  private ScrollView guideScroll;
-  private LinearLayout guideBody;
+  private LinearLayout contentColumn;
+  private TextView contentTitle;
+  private TextView contentSubtitle;
+  private ScrollView contentScroll;
+  private LinearLayout controlsBox;
+  private View lastContentFocus;
+  /** Re-reads remembered values into the visible controls (after a reset or a preset). */
+  private final List<Runnable> refreshers = new ArrayList<>();
 
-  private TextView pickerCancelBtn;
-  private TextView pickerSubtitleView;
-  private EditText pickerSearchInput;
-  private TextView pickerSearchClearBtn;
-  private LinearLayout pickerList;
-  private View firstPickerRow;
-  private View activePickerRow;
+  private LinearLayout deviceChip;
+  private LinearLayout codesChip;
+  private LinearLayout settingsChip;
+
+  private TextView detailTitle;
+  private TextView detailMeta;
+  private TextView detailBody;
+  private Ui.IrWaves statusWaves;
+  private TextView statusTitle;
+  private TextView statusBody;
+
+  private long lastRepeatAt;
+  private int presetRun;
+  private Runnable presetCancel;
+
+  private EditText pickerSearch;
+  private LinearLayout pickerGrid;
+  private TextView pickerCount;
+  private View pickerFocus;
+
+  private Ui.Dpad passPad;
+  private TextView passLast;
+  private long passKeyAt;
+  private final Runnable passIdle = () -> stopPass("Stopped after two minutes without a key press.");
+
+  // ---------------------------------------------------------------------------------------------
+  // Lifecycle
 
   @Override
-  protected void onCreate(Bundle savedInstanceState) {
-    super.onCreate(savedInstanceState);
-    remoteMac = KeyMapSender.resolveRemoteMac(this);
+  protected void onCreate(Bundle state) {
+    super.onCreate(state);
+    Ui.init(this);
+    prefs = new Prefs(this);
+    sender = new Sender(this);
+    Catalog.Profile saved = Catalog.findProfile(prefs.profileId());
+    firstRun = saved == null;
+    profile = saved != null ? saved : Catalog.DEFAULT;
+    deviceLabel = prefs.deviceLabel(profile);
 
-    SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-    VizioCodes.Profile savedProfile =
-        VizioCodes.findProfile(prefs.getString(PREF_PROFILE_ID, null));
-    activeProfile = savedProfile != null ? savedProfile : VizioCodes.DEFAULT_PROFILE;
+    root = new FrameLayout(this);
+    root.setBackground(new Ui.Backdrop());
+    mainLayer = buildMain();
+    root.addView(mainLayer, new FrameLayout.LayoutParams(MATCH, MATCH));
+    setContentView(root);
 
-    FrameLayout shell = new FrameLayout(this);
-    shell.setBackgroundColor(BG);
-    int padH = dp(36);
-    int padV = dp(20);
-
-    mainContainer = buildMainContainer(padH, padV);
-    guideOverlay = buildGuideOverlay(padH, padV);
-    guideOverlay.setVisibility(View.GONE);
-    pickerOverlay = buildPickerOverlay(padH, padV);
-    pickerOverlay.setVisibility(View.GONE);
-
-    shell.addView(mainContainer, new FrameLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-    shell.addView(guideOverlay, new FrameLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-    shell.addView(pickerOverlay, new FrameLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-    setContentView(shell);
-
-    applyProfileToUi(activeProfile, false);
-    if (savedProfile == null) {
-      openPicker(true);
-    } else if (firstControlCard != null) {
-      firstControlCard.requestFocus();
+    applyProfile();
+    if (firstRun) {
+      openPicker();
+    } else {
+      focusContentEntry();
     }
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    if (sender.mac() == null) sender.refreshMac();
+    updateRemoteStatus();
+  }
+
+  @Override
+  protected void onPause() {
+    if (layer == Layer.PASS) stopPass(null);
+    super.onPause();
   }
 
   @Override
   protected void onDestroy() {
     handler.removeCallbacksAndMessages(null);
+    // A half-programmed remote (tables erased, new one not switched in) is worse than finishing.
+    if (!sender.programming()) sender.cancel();
     super.onDestroy();
   }
 
+  // ---------------------------------------------------------------------------------------------
+  // Keys
+
   @Override
-  public boolean onKeyDown(int keyCode, KeyEvent event) {
-    if (pickerOverlay != null && pickerOverlay.getVisibility() == View.VISIBLE) {
-      if (keyCode == KeyEvent.KEYCODE_BACK) {
-        if (firstLoadPicker) {
-          finish();
-        } else {
-          closePicker();
+  public boolean dispatchKeyEvent(KeyEvent e) {
+    if (layer == Layer.PASS && passKey(e)) return true;
+    int kc = e.getKeyCode();
+    boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+    boolean first = down && e.getRepeatCount() == 0;
+    if (kc == KeyEvent.KEYCODE_BACK) {
+      if (first) onBack();
+      return true;
+    }
+    if (kc == KeyEvent.KEYCODE_MENU) {
+      if (first) {
+        if (layer == Layer.NONE) {
+          openSettings();
+        } else if (layer == Layer.SETTINGS) {
+          closeOverlay();
         }
-        return true;
       }
-      return super.onKeyDown(keyCode, event);
-    }
-    if (guideOverlay != null && guideOverlay.getVisibility() == View.VISIBLE) {
-      if (keyCode == KeyEvent.KEYCODE_BACK) {
-        closeGuide();
-        return true;
-      }
-      return super.onKeyDown(keyCode, event);
-    }
-    if (keyCode == KeyEvent.KEYCODE_MENU) {
-      toggleMode();
       return true;
     }
-    if (keyCode == KeyEvent.KEYCODE_BACK && busy) {
-      cancelPending("Cancelled pending IR sequence.");
-      return true;
-    }
-    return super.onKeyDown(keyCode, event);
+    if (down && layer == Layer.NONE && navigate(kc)) return true;
+    return super.dispatchKeyEvent(e);
   }
 
-  private View buildMainContainer(int padH, int padV) {
-    LinearLayout root = new LinearLayout(this);
-    root.setOrientation(LinearLayout.VERTICAL);
-    root.setBackgroundColor(BG);
-    root.setPadding(padH, padV, padH, padV);
+  private void onBack() {
+    switch (layer) {
+      case PICKER:
+        if (firstRun) {
+          finish();
+        } else {
+          closeOverlay();
+        }
+        return;
+      case GUIDE:
+      case SETTINGS:
+      case CONFIRM:
+        closeOverlay();
+        return;
+      case PASS:
+        return;
+      case NONE:
+      default:
+        break;
+    }
+    if (sender.programming()) {
+      status(ACCENT, "Programming the remote…", "Almost done: stopping now would leave its buttons half-written.", false);
+      return;
+    }
+    if (sender.busy()) {
+      sender.cancel();
+      if (presetCancel != null) presetCancel.run();
+      status(BAD, "Cancelled", "No more codes will be sent.", false);
+      return;
+    }
+    View f = getCurrentFocus();
+    if (f != null && !isInside(f, rail) && !railItems.isEmpty()) {
+      railItems.get(categoryIndex).requestFocus();
+    } else {
+      finish();
+    }
+  }
 
-    root.addView(buildHeader());
-    root.addView(buildStatusBar(), lpMatchWrap(0, dp(8), 0, dp(10)));
+  /**
+   * Keeps D-pad moves predictable. Android's geometric search would happily jump from the top of
+   * the content to a rail item up-left (switching category), or diagonally into another row. In the
+   * content: Up past the top goes to the header, Down past the bottom stays, Left with nothing in
+   * the same row goes to the rail, Right with nothing in the same row stays. Moves inside the grid
+   * are left to the ScrollView, which scrolls smoothly.
+   */
+  private boolean navigate(int kc) {
+    View f = getCurrentFocus();
+    if (f == null || railItems.isEmpty()) return false;
+    if (isInside(f, controlsBox)) {
+      FocusFinder ff = FocusFinder.getInstance();
+      switch (kc) {
+        case KeyEvent.KEYCODE_DPAD_LEFT: {
+          View next = ff.findNextFocus(controlsBox, f, View.FOCUS_LEFT);
+          if (next != null && sameRow(f, next)) return false;
+          railItems.get(categoryIndex).requestFocus();
+          return true;
+        }
+        case KeyEvent.KEYCODE_DPAD_RIGHT: {
+          View next = ff.findNextFocus(controlsBox, f, View.FOCUS_RIGHT);
+          return next == null || !sameRow(f, next);
+        }
+        case KeyEvent.KEYCODE_DPAD_UP:
+          if (ff.findNextFocus(controlsBox, f, View.FOCUS_UP) != null || contentScroll.canScrollVertically(-1)) {
+            return false;
+          }
+          deviceChip.requestFocus();
+          return true;
+        case KeyEvent.KEYCODE_DPAD_DOWN:
+          return ff.findNextFocus(controlsBox, f, View.FOCUS_DOWN) == null && !contentScroll.canScrollVertically(1);
+        default:
+          return false;
+      }
+    }
+    if (kc == KeyEvent.KEYCODE_DPAD_RIGHT && isInside(f, rail)) {
+      focusContentEntry();
+      return true;
+    }
+    if (kc == KeyEvent.KEYCODE_DPAD_UP && f == railItems.get(0)) {
+      deviceChip.requestFocus();
+      return true;
+    }
+    if (kc == KeyEvent.KEYCODE_DPAD_DOWN && (f == deviceChip || f == codesChip || f == settingsChip)) {
+      focusContentEntry();
+      return true;
+    }
+    return false;
+  }
 
-    mainScroll = new ScrollView(this);
-    mainScroll.setFillViewport(true);
-    mainScroll.setVerticalScrollBarEnabled(true);
-    mainBody = new LinearLayout(this);
-    mainBody.setOrientation(LinearLayout.VERTICAL);
-    mainBody.setPadding(dp(4), dp(4), dp(4), dp(16));
-    mainScroll.addView(mainBody);
+  /** True when a and b (both in controlsBox) overlap vertically, i.e. sit in the same row. */
+  private boolean sameRow(View a, View b) {
+    Rect ra = new Rect();
+    Rect rb = new Rect();
+    a.getDrawingRect(ra);
+    b.getDrawingRect(rb);
+    controlsBox.offsetDescendantRectToMyCoords(a, ra);
+    controlsBox.offsetDescendantRectToMyCoords(b, rb);
+    return ra.top < rb.bottom && rb.top < ra.bottom;
+  }
 
-    root.addView(mainScroll, new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-    root.addView(buildExplanationArea(), lpMatchWrap(0, dp(10), 0, 0));
-    return root;
+  private static boolean isSelectKey(int kc) {
+    return kc == KeyEvent.KEYCODE_DPAD_CENTER || kc == KeyEvent.KEYCODE_ENTER
+        || kc == KeyEvent.KEYCODE_NUMPAD_ENTER || kc == KeyEvent.KEYCODE_BUTTON_A;
+  }
+
+  private static boolean isInside(View v, View ancestor) {
+    if (v == null || ancestor == null) return false;
+    if (v == ancestor) return true;
+    ViewParent p = v.getParent();
+    while (p != null) {
+      if (p == ancestor) return true;
+      p = p.getParent();
+    }
+    return false;
+  }
+
+  /** The first D-pad target in reading order (scroll containers are not targets themselves). */
+  private static View firstFocusable(View v) {
+    if (v.getVisibility() != View.VISIBLE) return null;
+    if (v.isFocusable() && !(v instanceof ScrollView)) return v;
+    if (v instanceof ViewGroup) {
+      ViewGroup g = (ViewGroup) v;
+      for (int i = 0; i < g.getChildCount(); i++) {
+        View f = firstFocusable(g.getChildAt(i));
+        if (f != null) return f;
+      }
+    }
+    return null;
+  }
+
+  private void focusContentEntry() {
+    View target = lastContentFocus;
+    if (target == null || !target.isAttachedToWindow() || !isInside(target, controlsBox)) {
+      target = firstFocusable(controlsBox);
+    }
+    if (target != null) {
+      target.requestFocus();
+    } else if (!railItems.isEmpty()) {
+      railItems.get(Math.max(0, categoryIndex)).requestFocus();
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Main screen
+
+  private LinearLayout buildMain() {
+    LinearLayout main = col(this);
+    main.setPadding(dp(48), dp(26), dp(48), dp(24));
+    // Focused controls grow and glow past their scroll view's edge: let them draw into the margins.
+    main.setClipChildren(false);
+    main.setClipToPadding(false);
+    main.addView(buildHeader(), lp(MATCH, WRAP));
+    LinearLayout body = new LinearLayout(this);
+    body.setOrientation(LinearLayout.HORIZONTAL);
+    body.setClipChildren(false);
+    body.addView(buildRail(), lp(dp(200), MATCH));
+    contentColumn = buildContent();
+    body.addView(contentColumn, margins(lp(0, MATCH, 1f), dp(12), 0, 0, 0));
+    main.addView(body, margins(lp(MATCH, 0, 1f), 0, dp(14), 0, 0));
+    main.addView(buildFooter(), margins(lp(MATCH, WRAP), 0, dp(10), 0, 0));
+    return main;
+  }
+
+  private View appMark(int sizeDp, int iconDp) {
+    FrameLayout mark = new FrameLayout(this);
+    mark.setBackground(gradient(ACCENT, ACCENT_2, sizeDp * 0.3f));
+    mark.addView(icon(this, R.drawable.ic_ir, Color.WHITE),
+        new FrameLayout.LayoutParams(dp(iconDp), dp(iconDp), Gravity.CENTER));
+    mark.setLayoutParams(lp(dp(sizeDp), dp(sizeDp)));
+    return mark;
   }
 
   private View buildHeader() {
-    LinearLayout bar = new LinearLayout(this);
-    bar.setOrientation(LinearLayout.HORIZONTAL);
-    bar.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout h = row(this);
+    h.addView(appMark(38, 22));
+    LinearLayout titles = col(this);
+    titles.addView(text(this, "Vizio Controls", 19, TEXT, MEDIUM));
+    titles.addView(text(this, "Your Fire TV remote, now a Vizio remote", 12, TEXT_3, REGULAR),
+        margins(lp(WRAP, WRAP), 0, dp(4), 0, 0));
+    h.addView(titles, margins(lp(0, WRAP, 1f), dp(14), 0, 0, 0));
 
-    LinearLayout left = new LinearLayout(this);
-    left.setOrientation(LinearLayout.VERTICAL);
-    TextView title = new TextView(this);
-    title.setText("FireTV Vizio Controls");
-    title.setTextColor(TEXT_PRIMARY);
-    title.setTextSize(22f);
-    title.setTypeface(Typeface.DEFAULT_BOLD);
-    left.addView(title);
-
-    deviceSubtitleView = new TextView(this);
-    deviceSubtitleView.setTextSize(13f);
-    deviceSubtitleView.setTypeface(Typeface.DEFAULT_BOLD);
-    left.addView(deviceSubtitleView);
-
-    remoteView = new TextView(this);
-    remoteView.setTextColor(TEXT_SECONDARY);
-    remoteView.setTextSize(12f);
-    updateRemoteLabel();
-    left.addView(remoteView);
-    bar.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-    deviceBtn = makeHeaderButton("Device");
-    deviceBtn.setOnFocusChangeListener((v, focused) -> {
-      applyCardStyle(v, focused, false);
+    deviceChip = chip(kindIcon(profile.kind), deviceLabel, true, focused -> {
       if (focused) {
-        setExplanation(
-            "Change Vizio Equipment",
-            activeProfile.name + " · " + activeProfile.testedStatus,
-            "Opens the Vizio equipment selector to switch between soundbar models, Vizio TVs, and Blu-Ray players. Also available on first launch.");
+        showDetail("Change device", profile.kind.label,
+            "Now: " + deviceLabel + " (" + profile.name + "). Pick another Vizio sound bar, TV or Blu-ray player.");
       }
     });
-    deviceBtn.setOnClickListener(v -> openPicker(false));
-    LinearLayout.LayoutParams devLp = new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    devLp.setMargins(0, 0, dp(8), 0);
-    bar.addView(deviceBtn, devLp);
+    deviceChip.setOnClickListener(v -> openPicker());
+    h.addView(deviceChip);
 
-    guideBtn = makeHeaderButton("IR Guide");
-    guideBtn.setOnFocusChangeListener((v, focused) -> {
-      applyCardStyle(v, focused, false);
+    codesChip = chip(R.drawable.ic_book, "Codes", false, focused -> {
       if (focused) {
-        int codeCount = countCodes(activeProfile);
-        setExplanation(
-            "All IR Emissions Guide",
-            activeProfile.shortName + " · " + activeProfile.presets.size() + " presets + " + codeCount + " NEC commands",
-            "Opens a full scrollable read-only guide explaining every preset and all " + codeCount + " 38 kHz NEC IR emissions for " + activeProfile.name + " without sending any IR signals.");
+        showDetail("Code reference", profile.codes().size() + " codes",
+            "Every code for this device with what it does, in hex. Nothing is sent from there.");
       }
     });
-    guideBtn.setOnClickListener(v -> openGuide());
-    LinearLayout.LayoutParams guideLp = new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    guideLp.setMargins(0, 0, dp(8), 0);
-    bar.addView(guideBtn, guideLp);
+    codesChip.setOnClickListener(v -> openGuide());
+    h.addView(codesChip, margins(lp(WRAP, WRAP), dp(4), 0, 0, 0));
 
-    modeBtn = makeHeaderButton("");
-    modeBtn.setOnFocusChangeListener((v, focused) -> {
-      applyCardStyle(v, focused, false);
+    settingsChip = chip(R.drawable.ic_settings, null, false, focused -> {
       if (focused) {
-        showModeExplanation();
+        showDetail("Settings", "☰ Menu", "The remote, how codes are sent, and the device. The ☰ Menu button opens it too.");
       }
     });
-    modeBtn.setOnClickListener(v -> toggleMode());
-    updateModeLabel();
-    bar.addView(modeBtn);
-
-    deviceBtn.setNextFocusRightId(guideBtn.getId());
-    guideBtn.setNextFocusLeftId(deviceBtn.getId());
-    guideBtn.setNextFocusRightId(modeBtn.getId());
-    modeBtn.setNextFocusLeftId(guideBtn.getId());
-    return bar;
+    settingsChip.setOnClickListener(v -> openSettings());
+    h.addView(settingsChip, margins(lp(WRAP, WRAP), dp(4), 0, -dp(4), 0));
+    return h;
   }
 
-  private TextView makeHeaderButton(String label) {
-    TextView btn = new TextView(this);
-    btn.setId(View.generateViewId());
-    btn.setText(label);
-    btn.setFocusable(true);
-    btn.setFocusableInTouchMode(true);
-    btn.setPadding(dp(14), dp(10), dp(14), dp(10));
-    btn.setTextSize(13f);
-    btn.setTypeface(Typeface.DEFAULT_BOLD);
-    btn.setTextColor(TEXT_PRIMARY);
-    applyCardStyle(btn, false, false);
-    return btn;
+  /** A pill button for the header and dialogs. iconRes 0: text only. label null: icon only. */
+  private LinearLayout chip(int iconRes, String label, boolean chevron, Ui.Hook hook) {
+    LinearLayout c = row(this);
+    c.setId(View.generateViewId());
+    int in = 4;
+    int padH = label == null ? 11 : 16;
+    c.setPadding(dp(padH + in), dp(9 + in), dp(padH + in), dp(9 + in));
+    if (iconRes != 0) c.addView(icon(this, iconRes, TEXT_2), lp(dp(17), dp(17)));
+    if (label != null) {
+      TextView t = oneLine(text(this, label, 14, TEXT, MEDIUM));
+      c.addView(t, margins(lp(WRAP, WRAP), iconRes != 0 ? dp(9) : 0, 0, 0, 0));
+      c.setTag(t);
+    }
+    if (chevron) {
+      c.addView(icon(this, R.drawable.ic_chevron_down, TEXT_3), margins(lp(dp(14), dp(14)), dp(6), 0, 0, 0));
+    }
+    bindFocus(c, new Ui.Surface(22, in).colors(SURFACE, SURFACE_FOCUS), 1.06f, hook);
+    return c;
   }
 
-  private View buildStatusBar() {
-    statusView = new TextView(this);
-    statusView.setPadding(dp(16), dp(8), dp(16), dp(8));
-    statusView.setTextSize(13f);
-    statusView.setTextColor(TEXT_PRIMARY);
-    GradientDrawable bg = new GradientDrawable();
-    bg.setColor(STATUS_BG);
-    bg.setCornerRadius(dp(8));
-    bg.setStroke(dp(1), BORDER_IDLE);
-    statusView.setBackground(bg);
-    return statusView;
-  }
-
-  private View buildExplanationArea() {
-    LinearLayout box = new LinearLayout(this);
-    box.setOrientation(LinearLayout.VERTICAL);
-    box.setPadding(dp(16), dp(10), dp(16), dp(10));
-    GradientDrawable bg = new GradientDrawable();
-    bg.setColor(EXPLAIN_BG);
-    bg.setCornerRadius(dp(8));
-    bg.setStroke(dp(1), EXPLAIN_BORDER);
-    box.setBackground(bg);
-
-    LinearLayout top = new LinearLayout(this);
-    top.setOrientation(LinearLayout.HORIZONTAL);
-    top.setGravity(Gravity.CENTER_VERTICAL);
-
-    TextView tag = new TextView(this);
-    tag.setText("WHAT THIS IR EMISSION DOES");
-    tag.setTextColor(TEXT_ACCENT);
-    tag.setTextSize(11f);
-    tag.setTypeface(Typeface.DEFAULT_BOLD);
-    tag.setPadding(0, 0, dp(10), 0);
-    top.addView(tag);
-
-    explainTitleView = new TextView(this);
-    explainTitleView.setTextColor(TEXT_PRIMARY);
-    explainTitleView.setTextSize(14f);
-    explainTitleView.setTypeface(Typeface.DEFAULT_BOLD);
-    explainTitleView.setSingleLine(true);
-    explainTitleView.setEllipsize(TextUtils.TruncateAt.END);
-    top.addView(explainTitleView,
-        new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-    explainMetaView = new TextView(this);
-    explainMetaView.setTextColor(TEXT_ACCENT);
-    explainMetaView.setTextSize(12f);
-    explainMetaView.setTypeface(Typeface.MONOSPACE);
-    explainMetaView.setSingleLine(true);
-    explainMetaView.setPadding(dp(12), 0, 0, 0);
-    top.addView(explainMetaView);
-
-    box.addView(top);
-
-    explainBodyView = new TextView(this);
-    explainBodyView.setTextColor(0xFFE2E8F0);
-    explainBodyView.setTextSize(13f);
-    explainBodyView.setMinLines(3);
-    explainBodyView.setMaxLines(4);
-    explainBodyView.setEllipsize(TextUtils.TruncateAt.END);
-    explainBodyView.setLineSpacing(dp(2), 1.0f);
-    box.addView(explainBodyView, lpMatchWrap(0, dp(4), 0, 0));
+  private View buildRail() {
+    LinearLayout box = col(this);
+    rail = col(this);
+    box.addView(rail, lp(MATCH, WRAP));
+    box.addView(new View(this), lp(MATCH, 0, 1f));
+    LinearLayout st = row(this);
+    st.setPadding(dp(20), 0, dp(6), dp(6));
+    remoteDot = new View(this);
+    st.addView(remoteDot, lp(dp(8), dp(8)));
+    remoteLine = lines(text(this, "", 12, TEXT_3, REGULAR), 2);
+    st.addView(remoteLine, margins(lp(0, WRAP, 1f), dp(10), 0, 0, 0));
+    box.addView(st, lp(MATCH, WRAP));
     return box;
   }
 
-  private View buildPickerOverlay(int padH, int padV) {
-    LinearLayout overlay = new LinearLayout(this);
-    overlay.setOrientation(LinearLayout.VERTICAL);
-    overlay.setBackgroundColor(BG);
-    overlay.setPadding(padH, padV, padH, padV);
+  private void rebuildRail() {
+    rail.removeAllViews();
+    railItems.clear();
+    railSurfaces.clear();
+    railLabels.clear();
+    railIcons.clear();
+    for (int i = 0; i < profile.categories.size(); i++) {
+      final int index = i;
+      final Catalog.Category cat = profile.categories.get(i);
+      LinearLayout item = row(this);
+      item.setId(View.generateViewId());
+      item.setPadding(dp(20), dp(11), dp(12), dp(11));
+      ImageView ic = icon(this, iconFor(cat.icon), TEXT_3);
+      item.addView(ic, lp(dp(20), dp(20)));
+      TextView label = oneLine(text(this, cat.title, 15, TEXT_2, MEDIUM));
+      item.addView(label, margins(lp(0, WRAP, 1f), dp(14), 0, 0, 0));
+      Ui.Surface s = new Ui.Surface(14, 4).colors(CLEAR, SURFACE_FOCUS).stroke(CLEAR)
+          .selectedStyle(SURFACE_2, CLEAR, true);
+      bindFocus(item, s, 1.03f, focused -> {
+        if (focused) {
+          selectCategory(index, true);
+          int n = Catalog.Profile.codesOf(cat).size();
+          showDetail(cat.title, n > 0 ? n + " codes" : "", cat.subtitle + ". ▶ or OK to go in.");
+        }
+        styleRail();
+      });
+      item.setOnClickListener(v -> focusContentEntry());
+      rail.addView(item, margins(lp(MATCH, WRAP), 0, 0, 0, dp(1)));
+      railItems.add(item);
+      railSurfaces.add(s);
+      railLabels.add(label);
+      railIcons.add(ic);
+    }
+    styleRail();
+  }
 
-    LinearLayout topBar = new LinearLayout(this);
-    topBar.setOrientation(LinearLayout.HORIZONTAL);
-    topBar.setGravity(Gravity.CENTER_VERTICAL);
+  private void styleRail() {
+    for (int i = 0; i < railItems.size(); i++) {
+      boolean sel = i == categoryIndex;
+      boolean foc = railItems.get(i).isFocused();
+      railSurfaces.get(i).setSelected(sel);
+      railLabels.get(i).setTextColor(sel || foc ? TEXT : TEXT_2);
+      railIcons.get(i).setColorFilter(sel ? ACCENT : (foc ? TEXT : TEXT_3), PorterDuff.Mode.SRC_IN);
+    }
+  }
 
-    LinearLayout left = new LinearLayout(this);
-    left.setOrientation(LinearLayout.VERTICAL);
-    TextView title = new TextView(this);
-    title.setText("Choose Vizio Equipment");
-    title.setTextColor(TEXT_PRIMARY);
-    title.setTextSize(22f);
-    title.setTypeface(Typeface.DEFAULT_BOLD);
-    left.addView(title);
+  private LinearLayout buildContent() {
+    LinearLayout c = col(this);
+    contentTitle = text(this, "", 27, TEXT, LIGHT);
+    contentSubtitle = oneLine(text(this, "", 13, TEXT_3, REGULAR));
+    c.addView(contentTitle, margins(lp(WRAP, WRAP), dp(6), dp(2), 0, 0));
+    c.addView(contentSubtitle, margins(lp(WRAP, WRAP), dp(7), dp(6), 0, 0));
+    contentScroll = new ScrollView(this);
+    contentScroll.setVerticalScrollBarEnabled(false);
+    contentScroll.setClipToPadding(false);
+    contentScroll.setPadding(dp(10), dp(6), dp(10), dp(10));
+    contentScroll.setVerticalFadingEdgeEnabled(true);
+    contentScroll.setFadingEdgeLength(dp(22));
+    controlsBox = col(this);
+    contentScroll.addView(controlsBox, new FrameLayout.LayoutParams(MATCH, WRAP));
+    // Keep clipping here: this clip is the scroll view's own bounds, glow margin included.
+    c.addView(contentScroll, margins(lp(MATCH, 0, 1f), -dp(10), dp(8), -dp(10), 0));
+    return c;
+  }
 
-    pickerSubtitleView = new TextView(this);
-    pickerSubtitleView.setTextColor(TEXT_SECONDARY);
-    pickerSubtitleView.setTextSize(13f);
-    left.addView(pickerSubtitleView);
-    topBar.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+  private View buildFooter() {
+    LinearLayout f = new LinearLayout(this);
+    f.setOrientation(LinearLayout.HORIZONTAL);
 
-    pickerCancelBtn = makeHeaderButton("Back to Controls");
-    pickerCancelBtn.setOnFocusChangeListener((v, focused) -> applyCardStyle(v, focused, false));
-    pickerCancelBtn.setOnClickListener(v -> closePicker());
-    topBar.addView(pickerCancelBtn);
-    overlay.addView(topBar, lpMatchWrap(0, 0, 0, dp(10)));
+    LinearLayout d = col(this);
+    d.setPadding(dp(20), dp(13), dp(20), dp(14));
+    d.setBackground(new Ui.Surface(18, 0).colors(SURFACE, SURFACE));
+    LinearLayout top = row(this);
+    detailTitle = oneLine(text(this, "", 15, TEXT, MEDIUM));
+    top.addView(detailTitle, lp(0, WRAP, 1f));
+    detailMeta = oneLine(text(this, "", 12, TEXT_3, MONO));
+    top.addView(detailMeta, margins(lp(WRAP, WRAP), dp(12), 0, 0, 0));
+    d.addView(top);
+    detailBody = lines(text(this, "", 13, TEXT_2, REGULAR), 2);
+    detailBody.setMinLines(2);
+    d.addView(detailBody, margins(lp(MATCH, WRAP), 0, dp(7), 0, 0));
+    f.addView(d, lp(0, WRAP, 1f));
 
-    LinearLayout searchRow = new LinearLayout(this);
-    searchRow.setOrientation(LinearLayout.HORIZONTAL);
-    searchRow.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout s = row(this);
+    s.setPadding(dp(14), dp(12), dp(16), dp(12));
+    s.setBackground(new Ui.Surface(18, 0).colors(SURFACE, SURFACE));
+    statusWaves = new Ui.IrWaves(this);
+    s.addView(statusWaves, lp(dp(40), dp(40)));
+    LinearLayout sc = col(this);
+    statusTitle = oneLine(text(this, "", 14, TEXT, MEDIUM));
+    statusBody = lines(text(this, "", 12, TEXT_3, REGULAR), 2);
+    sc.addView(statusTitle);
+    sc.addView(statusBody, margins(lp(MATCH, WRAP), 0, dp(5), 0, 0));
+    s.addView(sc, margins(lp(0, WRAP, 1f), dp(10), 0, 0, 0));
+    f.addView(s, margins(lp(dp(268), MATCH), dp(12), 0, 0, 0));
+    return f;
+  }
 
-    pickerSearchInput = new EditText(this);
-    pickerSearchInput.setId(View.generateViewId());
-    pickerSearchInput.setHint("Search model, layout, or NEC address (e.g. M512a, 5.1, TV, 0x04)...");
-    pickerSearchInput.setHintTextColor(TEXT_SECONDARY);
-    pickerSearchInput.setTextColor(TEXT_PRIMARY);
-    pickerSearchInput.setTextSize(14f);
-    pickerSearchInput.setSingleLine(true);
-    pickerSearchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-    pickerSearchInput.setPadding(dp(16), dp(10), dp(16), dp(10));
-    applyCardStyle(pickerSearchInput, false, false);
-    pickerSearchInput.setOnFocusChangeListener(
-        (v, focused) -> applyCardStyle(v, focused, false));
-    pickerSearchInput.addTextChangedListener(new TextWatcher() {
+  private void applyProfile() {
+    categoryIndex = -1;
+    lastContentFocus = null;
+    rebuildRail();
+    selectCategory(0, false);
+    TextView label = (TextView) deviceChip.getTag();
+    label.setText(deviceLabel);
+    ((ImageView) deviceChip.getChildAt(0)).setImageResource(kindIcon(profile.kind));
+    updateRemoteStatus();
+    idleStatus();
+    showDetail(profile.name, profile.tested() ? "Tested on " + profile.testedOn : "Unconfirmed",
+        profile.summary);
+  }
+
+  private void selectCategory(int index, boolean animate) {
+    if (index == categoryIndex) return;
+    categoryIndex = index;
+    lastContentFocus = null;
+    Catalog.Category cat = profile.categories.get(index);
+    contentTitle.setText(cat.title);
+    contentSubtitle.setText(cat.subtitle);
+    buildControls(cat);
+    contentScroll.scrollTo(0, 0);
+    styleRail();
+    if (animate) {
+      contentColumn.animate().cancel();
+      contentColumn.setAlpha(0f);
+      contentColumn.setTranslationX(dp(16));
+      contentColumn.animate().alpha(1f).translationX(0f).setDuration(240).setInterpolator(Ui.EASE).start();
+    }
+  }
+
+  private void showDetail(String title, String meta, String body) {
+    detailTitle.setText(title);
+    detailMeta.setTypeface(REGULAR);
+    detailMeta.setText(meta);
+    detailBody.setText(body);
+  }
+
+  private void showCode(String title, Catalog.Code code, String body) {
+    showDetail(title, "", body);
+    detailMeta.setTypeface(MONO);
+    detailMeta.setText((code.ledName != null ? code.ledName + " LED · " : "") + "NEC " + code.hex());
+  }
+
+  private void status(int tone, String title, String body, boolean animate) {
+    statusTitle.setText(title);
+    statusTitle.setTextColor(tone == BAD ? BAD : TEXT);
+    statusBody.setText(body);
+    if (animate) {
+      statusWaves.play(tone);
+    } else {
+      statusWaves.setColor(tone == BAD ? BAD : TEXT_3);
+    }
+  }
+
+  private String noun() {
+    switch (profile.kind) {
+      case TV:
+        return "TV";
+      case BLURAY:
+        return "Blu-ray player";
+      default:
+        return "sound bar";
+    }
+  }
+
+  private void idleStatus() {
+    if (sender.mac() == null) {
+      status(BAD, "No remote found", "Pair your Fire TV remote, then open this app again.", false);
+    } else {
+      status(TEXT_3, "Ready", "Point the remote at your " + noun() + " and press OK on any control.", false);
+    }
+  }
+
+  private void updateRemoteStatus() {
+    boolean ok = sender.mac() != null;
+    remoteDot.setBackground(Ui.dot(ok ? GOOD : BAD, 8));
+    String line = ok ? "Remote ready" : "Remote not found";
+    if (ok && prefs.programMode()) line += "\nPower-button mode";
+    remoteLine.setText(line);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Controls
+
+  private void buildControls(Catalog.Category cat) {
+    controlsBox.removeAllViews();
+    refreshers.clear();
+    List<Catalog.Control> cs = cat.controls;
+    int i = 0;
+    while (i < cs.size()) {
+      Catalog.Control c = cs.get(i);
+      int per = c instanceof Catalog.Action ? 3 : (c instanceof Catalog.Preset || c instanceof Catalog.Stepper) ? 2 : 1;
+      if (per == 1) {
+        controlsBox.addView(viewFor(c), lp(MATCH, WRAP));
+        i++;
+        continue;
+      }
+      List<View> views = new ArrayList<>();
+      int j = i;
+      while (j < cs.size() && cs.get(j).getClass() == c.getClass()) {
+        views.add(viewFor(cs.get(j)));
+        j++;
+      }
+      for (int k = 0; k < views.size(); k += per) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        for (int m = 0; m < per; m++) {
+          View v = k + m < views.size() ? views.get(k + m) : new View(this);
+          r.addView(v, lp(0, MATCH, 1f));
+        }
+        controlsBox.addView(r, lp(MATCH, WRAP));
+      }
+      i = j;
+    }
+  }
+
+  private View viewFor(Catalog.Control c) {
+    if (c instanceof Catalog.Action) return actionTile((Catalog.Action) c);
+    if (c instanceof Catalog.Choice) return choiceRow((Catalog.Choice) c);
+    if (c instanceof Catalog.Stepper) return stepper((Catalog.Stepper) c);
+    if (c instanceof Catalog.Preset) return presetCard((Catalog.Preset) c);
+    if (c instanceof Catalog.Keypad) return keypad((Catalog.Keypad) c);
+    if (c instanceof Catalog.PassThrough) return passCard((Catalog.PassThrough) c);
+    TextView note = lines(text(this, c.caption, 12.5f, TEXT_3, REGULAR), 2);
+    note.setPadding(dp(8), 0, dp(8), dp(8));
+    return note;
+  }
+
+  private View actionTile(final Catalog.Action a) {
+    final LinearLayout t = row(this);
+    t.setId(View.generateViewId());
+    t.setPadding(dp(21), dp(15), dp(16), dp(15));
+    t.setMinimumHeight(dp(68));
+    if (a.code.led != 0) {
+      t.addView(new Ui.Led(this, a.code.led), margins(lp(dp(16), dp(16)), 0, 0, dp(12), 0));
+    }
+    LinearLayout c = col(this);
+    c.addView(oneLine(text(this, a.title, 15, a.confirm ? BAD : TEXT, MEDIUM)));
+    c.addView(oneLine(text(this, a.caption, 12, TEXT_3, REGULAR)), margins(lp(WRAP, WRAP), 0, dp(5), 0, 0));
+    t.addView(c, lp(0, WRAP, 1f));
+    final Ui.Surface s = new Ui.Surface(16, 5).colors(SURFACE, SURFACE_FOCUS);
+    if (a.confirm) s.accent(BAD);
+    bindFocus(t, s, 1.045f, focused -> {
+      if (focused) {
+        lastContentFocus = t;
+        showCode(a.title, a.code, a.explanation + (a.confirm ? " Asks first." : ""));
+      }
+    });
+    t.setOnClickListener(v -> {
+      if (a.confirm) {
+        confirm(a.title + "?", a.explanation, a.title, () -> send(a.code, a.title, s));
+      } else {
+        send(a.code, a.title, s);
+      }
+    });
+    return t;
+  }
+
+  private View choiceRow(final Catalog.Choice c) {
+    LinearLayout card = row(this);
+    card.setPadding(dp(23), dp(9), dp(10), dp(9));
+    card.setBackground(new Ui.Surface(18, 5).colors(SURFACE, SURFACE));
+    LinearLayout titles = col(this);
+    titles.addView(oneLine(text(this, c.title, 15, TEXT, MEDIUM)));
+    titles.addView(oneLine(text(this, c.caption, 12, TEXT_3, REGULAR)), margins(lp(WRAP, WRAP), 0, dp(5), 0, 0));
+    card.addView(titles, lp(0, WRAP, 1f));
+    final List<TextView> pills = new ArrayList<>();
+    final List<Ui.Surface> surfaces = new ArrayList<>();
+    for (final Catalog.Option o : c.options) {
+      final TextView pill = text(this, o.label, 14, TEXT_2, MEDIUM);
+      pill.setId(View.generateViewId());
+      pill.setGravity(Gravity.CENTER);
+      pill.setMinWidth(dp(94));
+      pill.setPadding(dp(22), dp(14), dp(22), dp(14));
+      pill.setCompoundDrawablePadding(dp(7));
+      final Ui.Surface s = new Ui.Surface(24, 4).colors(SURFACE, SURFACE_FOCUS)
+          .selectedStyle(alpha(ACCENT, 0.16f), alpha(ACCENT, 0.6f), false);
+      bindFocus(pill, s, 1.07f, focused -> {
+        stylePill(pill, s);
+        if (focused) {
+          lastContentFocus = pill;
+          String last = s.selected() ? " Last value sent from this app." : "";
+          showCode(c.title + ": " + o.label, o.code, o.code.explanation + last);
+        }
+      });
+      pill.setOnClickListener(v -> {
+        if (send(o.code, c.title + ": " + o.label, s)) {
+          showCode(c.title + ": " + o.label, o.code, o.code.explanation + " Last value sent from this app.");
+        }
+      });
+      pills.add(pill);
+      surfaces.add(s);
+      card.addView(pill, lp(WRAP, WRAP));
+    }
+    Runnable refresh = () -> {
+      String last = prefs.choice(profile, c.id);
+      for (int i = 0; i < pills.size(); i++) {
+        surfaces.get(i).setSelected(c.options.get(i).label.equals(last));
+        stylePill(pills.get(i), surfaces.get(i));
+      }
+    };
+    refresh.run();
+    refreshers.add(refresh);
+    return card;
+  }
+
+  private void stylePill(TextView pill, Ui.Surface s) {
+    boolean sel = s.selected();
+    pill.setTextColor(pill.isFocused() ? TEXT : sel ? ACCENT : TEXT_2);
+    Drawable dot = sel ? Ui.dot(ACCENT, 7) : null;
+    if (dot != null) dot.setBounds(0, 0, dp(7), dp(7));
+    pill.setCompoundDrawables(dot, null, null, null);
+  }
+
+  private View stepper(final Catalog.Stepper st) {
+    LinearLayout card = row(this);
+    card.setPadding(dp(23), dp(7), dp(8), dp(7));
+    card.setBackground(new Ui.Surface(18, 5).colors(SURFACE, SURFACE));
+    LinearLayout titles = col(this);
+    titles.addView(oneLine(text(this, st.title, 15, TEXT, MEDIUM)));
+    titles.addView(oneLine(text(this, st.caption, 12, TEXT_3, REGULAR)), margins(lp(WRAP, WRAP), 0, dp(5), 0, 0));
+    card.addView(titles, lp(0, WRAP, 1f));
+    final TextView value = text(this, "", 16, TEXT, MEDIUM);
+    value.setGravity(Gravity.CENTER);
+    value.setMinWidth(dp(st.tally ? 46 : 4));
+    card.addView(stepKey(st, false, value), lp(dp(54), dp(54)));
+    card.addView(value, lp(WRAP, WRAP));
+    card.addView(stepKey(st, true, value), lp(dp(54), dp(54)));
+    Runnable refresh = () -> {
+      if (!st.tally) return;
+      int n = prefs.tally(profile, st.id);
+      value.setText(n == 0 ? "0" : n > 0 ? "+" + n : "−" + (-n));
+      value.setTextColor(prefs.anchored(profile) ? TEXT : TEXT_2);
+    };
+    refresh.run();
+    refreshers.add(refresh);
+    return card;
+  }
+
+  private View stepKey(final Catalog.Stepper st, final boolean up, final TextView value) {
+    final TextView k = text(this, up ? "+" : "−", 23, TEXT, LIGHT);
+    k.setId(View.generateViewId());
+    k.setGravity(Gravity.CENTER);
+    final Ui.Surface s = new Ui.Surface(27, 5).colors(SURFACE_2, SURFACE_FOCUS);
+    final Catalog.Code code = up ? st.up : st.down;
+    bindFocus(k, s, 1.1f, focused -> {
+      if (focused) {
+        lastContentFocus = k;
+        String count = st.tally ? (prefs.anchored(profile)
+            ? " The number is the level from factory 0, as sent from this app."
+            : " The number counts the steps sent from this app.") : "";
+        showCode(code.label, code, st.explanation + count);
+      }
+    });
+    k.setOnClickListener(v -> step(st, up, s, value));
+    // Holding OK repeats, at most every REPEAT_MS; the key-up is eaten so it doesn't click again.
+    k.setOnKeyListener((v, keyCode, e) -> {
+      if (!isSelectKey(keyCode)) return false;
+      if (e.getAction() == KeyEvent.ACTION_DOWN) {
+        long now = SystemClock.uptimeMillis();
+        if (e.getRepeatCount() == 0 || now - lastRepeatAt >= REPEAT_MS) {
+          lastRepeatAt = now;
+          step(st, up, s, value);
+        }
+      }
+      return true;
+    });
+    return k;
+  }
+
+  private void step(Catalog.Stepper st, boolean up, Ui.Surface s, TextView value) {
+    Catalog.Code code = up ? st.up : st.down;
+    if (send(code, code.label, s) && st.tally) {
+      prefs.setTally(profile, st.id, prefs.tally(profile, st.id) + (up ? 1 : -1));
+      runRefreshers();
+    }
+  }
+
+  private View presetCard(final Catalog.Preset p) {
+    final LinearLayout card = col(this);
+    card.setId(View.generateViewId());
+    card.setPadding(dp(25), dp(20), dp(22), dp(19));
+    LinearLayout top = row(this);
+    top.addView(icon(this, R.drawable.ic_quick, ACCENT), lp(dp(18), dp(18)));
+    top.addView(oneLine(text(this, p.title, 18, TEXT, MEDIUM)), margins(lp(0, WRAP, 1f), dp(10), 0, 0, 0));
+    card.addView(top);
+    card.addView(oneLine(text(this, p.caption, 13, TEXT_2, REGULAR)), margins(lp(MATCH, WRAP), 0, dp(7), 0, 0));
+    Ui.Flow flow = new Ui.Flow(this, dp(6), dp(6));
+    final List<TextView> chips = new ArrayList<>();
+    for (Catalog.Step step : p.steps) {
+      TextView ch = text(this, step.label, 12, TEXT_2, MEDIUM);
+      ch.setPadding(dp(10), dp(5), dp(10), dp(6));
+      chips.add(ch);
+      flow.addView(ch);
+    }
+    styleChips(chips, -1, false);
+    card.addView(flow, margins(lp(MATCH, WRAP), 0, dp(14), 0, 0));
+    card.addView(new View(this), lp(MATCH, 0, 1f));
+    final TextView run = oneLine(text(this, runText(p), 12, TEXT_3, REGULAR));
+    card.addView(run, margins(lp(MATCH, WRAP), 0, dp(14), 0, 0));
+    final Ui.Surface s = new Ui.Surface(20, 5).colors(SURFACE_2, SURFACE_FOCUS);
+    bindFocus(card, s, 1.035f, focused -> {
+      run.setTextColor(focused ? ACCENT : TEXT_3);
+      if (focused) {
+        lastContentFocus = card;
+        showDetail(p.title, p.steps.size() + " codes", p.explanation);
+      }
+    });
+    card.setOnClickListener(v -> runPreset(p, s, chips, run));
+    return card;
+  }
+
+  private static String runText(Catalog.Preset p) {
+    long secs = (p.durationMs() + 999) / 1000;
+    return "OK sends " + p.steps.size() + " codes" + (secs > 0 ? " · about " + secs + " s" : "");
+  }
+
+  /** active: index of the step going out; steps before it are done. */
+  private void styleChips(List<TextView> chips, int active, boolean failed) {
+    for (int i = 0; i < chips.size(); i++) {
+      TextView ch = chips.get(i);
+      if (active < 0 || i > active) {
+        ch.setBackground(round(SURFACE_2, 12));
+        ch.setTextColor(TEXT_2);
+      } else if (i < active) {
+        ch.setBackground(round(alpha(ACCENT, 0.22f), 12));
+        ch.setTextColor(ACCENT);
+      } else if (failed) {
+        ch.setBackground(round(alpha(BAD, 0.25f), 12));
+        ch.setTextColor(BAD);
+      } else {
+        ch.setBackground(gradient(ACCENT, ACCENT_2, 12));
+        ch.setTextColor(Color.WHITE);
+      }
+    }
+  }
+
+  private View keypad(Catalog.Keypad kp) {
+    LinearLayout box = col(this);
+    box.setPadding(0, dp(4), 0, 0);
+    for (int r = 0; r < kp.keys.size(); r += 3) {
+      LinearLayout line = new LinearLayout(this);
+      line.setOrientation(LinearLayout.HORIZONTAL);
+      for (int c = 0; c < 3 && r + c < kp.keys.size(); c++) {
+        final Catalog.Code code = kp.keys.get(r + c);
+        if (code == null) {
+          line.addView(new View(this), lp(dp(104), dp(62)));
+          continue;
+        }
+        final TextView k = text(this, code.label, 21, TEXT, LIGHT);
+        k.setId(View.generateViewId());
+        k.setGravity(Gravity.CENTER);
+        final Ui.Surface s = new Ui.Surface(16, 5).colors(SURFACE, SURFACE_FOCUS);
+        bindFocus(k, s, 1.08f, focused -> {
+          if (focused) {
+            lastContentFocus = k;
+            showCode(code.label.equals("–") ? "Dash" : "Digit " + code.label, code, code.explanation);
+          }
+        });
+        k.setOnClickListener(v -> send(code, code.label.equals("–") ? "Dash" : "Digit " + code.label, s));
+        line.addView(k, lp(dp(104), dp(62)));
+      }
+      box.addView(line);
+    }
+    return box;
+  }
+
+  private View passCard(final Catalog.PassThrough pt) {
+    final LinearLayout card = row(this);
+    card.setId(View.generateViewId());
+    card.setPadding(dp(25), dp(20), dp(26), dp(20));
+    FrameLayout badge = new FrameLayout(this);
+    badge.setBackground(gradient(ACCENT, ACCENT_2, 16));
+    badge.addView(icon(this, R.drawable.ic_dpad, Color.WHITE), new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
+    card.addView(badge, lp(dp(54), dp(54)));
+    LinearLayout c = col(this);
+    c.addView(oneLine(text(this, pt.title, 18, TEXT, MEDIUM)));
+    c.addView(oneLine(text(this, pt.caption, 13, TEXT_2, REGULAR)), margins(lp(MATCH, WRAP), 0, dp(6), 0, 0));
+    card.addView(c, margins(lp(0, WRAP, 1f), dp(18), 0, dp(12), 0));
+    final TextView go = text(this, "Start  ›", 14, TEXT_3, MEDIUM);
+    card.addView(go);
+    final Ui.Surface s = new Ui.Surface(20, 5).colors(SURFACE_2, SURFACE_FOCUS);
+    bindFocus(card, s, 1.025f, focused -> {
+      go.setTextColor(focused ? ACCENT : TEXT_3);
+      if (focused) {
+        lastContentFocus = card;
+        showDetail(pt.title, "Arrows · OK · Back · Play", pt.explanation);
+      }
+    });
+    card.setOnClickListener(v -> startPass());
+    LinearLayout wrap = col(this);
+    wrap.addView(card, lp(MATCH, WRAP));
+    wrap.setPadding(0, 0, 0, dp(6));
+    return wrap;
+  }
+
+  private void runRefreshers() {
+    for (Runnable r : refreshers) r.run();
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Sending
+
+  /** Sends one code; true if it went out (instantly). */
+  private boolean send(Catalog.Code code, String what, Ui.Surface s) {
+    if (sender.busy()) {
+      status(BAD, "Still sending", "Wait for the codes in progress, or press Back to cancel them.", false);
+      return false;
+    }
+    if (prefs.programMode()) {
+      programPower(code, what);
+      return false;
+    }
+    KeyMapSender.Result r = sender.blast(code);
+    updateRemoteStatus();
+    if (!r.ok) {
+      if (s != null) s.pulse(BAD);
+      status(BAD, "Not sent", r.message, false);
+      return false;
+    }
+    if (s != null) s.pulse(ACCENT);
+    status(ACCENT, "Sent to the remote", what + "  ·  " + code.hex(), true);
+    remember(code);
+    return true;
+  }
+
+  /** Records what a code changed: a Choice's value, or a reset that zeroes everything. */
+  private void remember(Catalog.Code code) {
+    if (code.resets) {
+      prefs.audioReset(profile);
+    } else {
+      Catalog.Choice c = profile.choiceFor(code);
+      if (c != null) {
+        for (Catalog.Option o : c.options) {
+          if (o.code.pair() == code.pair()) prefs.setChoice(profile, c.id, o.label);
+        }
+      }
+    }
+    runRefreshers();
+  }
+
+  private void runPreset(final Catalog.Preset p, final Ui.Surface s, final List<TextView> chips, final TextView run) {
+    if (sender.busy()) {
+      status(BAD, "Still sending", "Wait for the codes in progress, or press Back to cancel them.", false);
+      return;
+    }
+    if (prefs.programMode()) {
+      programPreset(p);
+      return;
+    }
+    final int id = ++presetRun;
+    final int n = p.steps.size();
+    s.pulse(ACCENT);
+    styleChips(chips, 0, false);
+    run.setText("Sending… Back cancels");
+    presetCancel = () -> {
+      styleChips(chips, -1, false);
+      run.setText(runText(p));
+    };
+    sender.sequence(p.steps, new Sender.Listener() {
+      @Override
+      public void onStep(int index, Catalog.Code code, KeyMapSender.Result r) {
+        styleChips(chips, r.ok ? index + 1 : index, !r.ok);
+        if (r.ok) {
+          remember(code);
+          status(ACCENT, "Sending " + (index + 1) + " of " + n, p.steps.get(index).label + "  ·  " + code.hex(), true);
+        }
+      }
+
+      @Override
+      public void onDone(boolean ok, String message) {
+        presetCancel = null;
+        updateRemoteStatus();
+        if (ok) {
+          run.setText("Done · " + n + " codes sent");
+          status(GOOD, "Done", p.title + ": all " + n + " codes sent.", true);
+        } else {
+          run.setText("Stopped");
+          status(BAD, "Stopped", message, false);
+        }
+        handler.postDelayed(() -> {
+          if (id != presetRun || sender.busy()) return;
+          styleChips(chips, -1, false);
+          run.setText(runText(p));
+        }, 5000);
+      }
+    });
+  }
+
+  /** Power-button fallback for one code. */
+  private void programPower(Catalog.Code code, final String what) {
+    Map<String, Catalog.Code> m = new LinkedHashMap<>();
+    m.put("Power", code);
+    status(ACCENT, "Programming the remote…", "Writing " + what + " to its Power button. About 7 s.", true);
+    sender.program(m, new Sender.Listener() {
+      @Override
+      public void onStep(int index, Catalog.Code c, KeyMapSender.Result r) {}
+
+      @Override
+      public void onDone(boolean ok, String message) {
+        if (ok) {
+          status(GOOD, "Now press Power", "Power on your remote sends " + what + " until Fire TV restores the button.", true);
+        } else {
+          status(BAD, "Couldn't program the remote", message, false);
+        }
+      }
+    });
+  }
+
+  private void programPreset(final Catalog.Preset p) {
+    if (!p.flashable()) {
+      status(BAD, "Needs instant sending", p.title + " has " + p.steps.size()
+          + " codes; the Power-button method holds 4. Change it in Settings.", false);
+      return;
+    }
+    String[] slots = {"Power", "Mute", "VolumeUp", "VolumeDown"};
+    String[] names = {"Power", "Mute", "Vol +", "Vol −"};
+    Map<String, Catalog.Code> m = new LinkedHashMap<>();
+    final StringBuilder order = new StringBuilder();
+    for (int i = 0; i < p.steps.size(); i++) {
+      m.put(slots[i], p.steps.get(i).code);
+      order.append(i > 0 ? ", " : "").append(names[i]);
+    }
+    status(ACCENT, "Programming the remote…", "Writing " + p.title + " to " + order + ". About 7 s.", true);
+    sender.program(m, new Sender.Listener() {
+      @Override
+      public void onStep(int index, Catalog.Code c, KeyMapSender.Result r) {}
+
+      @Override
+      public void onDone(boolean ok, String message) {
+        if (ok) {
+          status(GOOD, "Now press " + order, "In that order, aimed at the " + noun() + ".", true);
+        } else {
+          status(BAD, "Couldn't program the remote", message, false);
+        }
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Overlays
+
+  private void showOverlay(Layer l, View v, boolean hideMain) {
+    if (layer == Layer.NONE) focusBeforeOverlay = getCurrentFocus();
+    if (overlay != null) root.removeView(overlay);
+    overlay = v;
+    layer = l;
+    root.addView(v, new FrameLayout.LayoutParams(MATCH, MATCH));
+    mainLayer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+    mainLayer.setVisibility(hideMain ? View.INVISIBLE : View.VISIBLE);
+    v.setAlpha(0f);
+    v.animate().alpha(1f).setDuration(200).setInterpolator(Ui.EASE).start();
+  }
+
+  private void closeOverlay() {
+    hideKeyboard();
+    if (overlay != null) root.removeView(overlay);
+    overlay = null;
+    layer = Layer.NONE;
+    mainLayer.setVisibility(View.VISIBLE);
+    mainLayer.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+    View f = focusBeforeOverlay;
+    focusBeforeOverlay = null;
+    if (f != null && f.isAttachedToWindow() && isInside(f, mainLayer)) {
+      f.requestFocus();
+    } else {
+      focusContentEntry();
+    }
+  }
+
+  private void hideKeyboard() {
+    InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+    if (imm != null) imm.hideSoftInputFromWindow(root.getWindowToken(), 0);
+  }
+
+  // --- picker ------------------------------------------------------------------------------------
+
+  private void openPicker() {
+    showOverlay(Layer.PICKER, buildPicker(), true);
+    if (pickerFocus != null) pickerFocus.requestFocus();
+  }
+
+  private View buildPicker() {
+    FrameLayout layerView = new FrameLayout(this);
+    layerView.setBackground(new Ui.Backdrop());
+    LinearLayout c = col(this);
+    c.setPadding(dp(48), dp(26), dp(48), dp(22));
+    c.setClipToPadding(false);
+
+    LinearLayout brand = row(this);
+    brand.addView(appMark(26, 15));
+    brand.addView(text(this, "Vizio Controls", 13, TEXT_3, MEDIUM), margins(lp(WRAP, WRAP), dp(10), 0, 0, 0));
+    c.addView(brand);
+    c.addView(text(this, "Which Vizio do you have?", 31, TEXT, LIGHT), margins(lp(WRAP, WRAP), 0, dp(16), 0, 0));
+    String sub = firstRun
+        ? "Pick your sound bar, TV or Blu-ray player. You can change it any time from the top bar."
+        : "Now: " + deviceLabel + ". Pick another, or press Back to keep it.";
+    c.addView(text(this, sub, 14, TEXT_2, REGULAR), margins(lp(WRAP, WRAP), 0, dp(8), 0, 0));
+
+    LinearLayout sr = row(this);
+    pickerSearch = new EditText(this);
+    pickerSearch.setId(View.generateViewId());
+    pickerSearch.setHint("Search by model number, like M512a, V21 or SB3651");
+    pickerSearch.setHintTextColor(TEXT_3);
+    pickerSearch.setTextColor(TEXT);
+    pickerSearch.setTextSize(15);
+    pickerSearch.setSingleLine(true);
+    pickerSearch.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    pickerSearch.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+    pickerSearch.setPadding(dp(22), dp(15), dp(22), dp(15));
+    Drawable mag = getDrawable(R.drawable.ic_search);
+    if (mag != null) {
+      mag = mag.mutate();
+      mag.setColorFilter(TEXT_3, PorterDuff.Mode.SRC_IN);
+      mag.setBounds(0, 0, dp(18), dp(18));
+      pickerSearch.setCompoundDrawables(mag, null, null, null);
+      pickerSearch.setCompoundDrawablePadding(dp(14));
+    }
+    bindFocus(pickerSearch, new Ui.Surface(26, 4).colors(SURFACE_2, SURFACE_FOCUS), 1f, null);
+    pickerSearch.addTextChangedListener(new TextWatcher() {
       @Override
       public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
 
@@ -395,712 +1189,545 @@ public final class Main extends Activity {
 
       @Override
       public void afterTextChanged(Editable s) {
-        String q = s != null ? s.toString() : "";
-        pickerSearchClearBtn.setVisibility(q.trim().isEmpty() ? View.GONE : View.VISIBLE);
-        populatePickerList(q);
+        fillPicker(s.toString());
       }
     });
-    pickerSearchInput.setOnEditorActionListener((v, actionId, event) -> {
-      if (actionId == EditorInfo.IME_ACTION_SEARCH
-          || actionId == EditorInfo.IME_ACTION_DONE
+    pickerSearch.setOnEditorActionListener((v, actionId, event) -> {
+      if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE
           || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
-        hideKeyboard(pickerSearchInput);
-        if (firstPickerRow != null) {
-          firstPickerRow.requestFocus();
-        }
+        hideKeyboard();
+        View first = firstFocusable(pickerGrid);
+        if (first != null) first.requestFocus();
         return true;
       }
       return false;
     });
-    searchRow.addView(
-        pickerSearchInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    sr.addView(pickerSearch, lp(0, WRAP, 1f));
+    pickerCount = text(this, "", 12, TEXT_3, REGULAR);
+    sr.addView(pickerCount, margins(lp(WRAP, WRAP), dp(18), 0, dp(4), 0));
+    c.addView(sr, margins(lp(MATCH, WRAP), -dp(4), dp(18), 0, 0));
 
-    pickerSearchClearBtn = makeHeaderButton("Clear");
-    pickerSearchClearBtn.setVisibility(View.GONE);
-    pickerSearchClearBtn.setOnFocusChangeListener(
-        (v, focused) -> applyCardStyle(v, focused, false));
-    pickerSearchClearBtn.setOnClickListener(v -> {
-      pickerSearchInput.setText("");
-      pickerSearchInput.requestFocus();
-    });
-    LinearLayout.LayoutParams clearLp = new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    clearLp.setMargins(dp(8), 0, 0, 0);
-    searchRow.addView(pickerSearchClearBtn, clearLp);
-
-    pickerSearchInput.setNextFocusRightId(pickerSearchClearBtn.getId());
-    pickerSearchClearBtn.setNextFocusLeftId(pickerSearchInput.getId());
-    pickerSearchInput.setNextFocusUpId(pickerCancelBtn.getId());
-    pickerCancelBtn.setNextFocusDownId(pickerSearchInput.getId());
-
-    overlay.addView(searchRow, lpMatchWrap(0, 0, 0, dp(10)));
-
-    ScrollView pickerScroll = new ScrollView(this);
-    pickerScroll.setFillViewport(true);
-    pickerScroll.setVerticalScrollBarEnabled(true);
-    pickerList = new LinearLayout(this);
-    pickerList.setOrientation(LinearLayout.VERTICAL);
-    pickerList.setPadding(dp(4), dp(4), dp(4), dp(24));
-    pickerScroll.addView(pickerList);
-    overlay.addView(pickerScroll,
-        new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-    return overlay;
+    ScrollView sv = new ScrollView(this);
+    sv.setVerticalScrollBarEnabled(false);
+    sv.setClipToPadding(false);
+    sv.setPadding(dp(12), dp(4), dp(12), dp(8));
+    sv.setVerticalFadingEdgeEnabled(true);
+    sv.setFadingEdgeLength(dp(22));
+    pickerGrid = col(this);
+    sv.addView(pickerGrid, new FrameLayout.LayoutParams(MATCH, WRAP));
+    c.addView(sv, margins(lp(MATCH, 0, 1f), -dp(17), dp(8), -dp(17), 0));
+    c.addView(lines(text(this,
+        "The model number is on a label on the back or underneath. A device ignores codes it doesn't use, so trying another family is harmless.",
+        12, TEXT_3, REGULAR), 2), margins(lp(MATCH, WRAP), 0, dp(10), 0, 0));
+    layerView.addView(c, new FrameLayout.LayoutParams(MATCH, MATCH));
+    fillPicker("");
+    return layerView;
   }
 
-  private void populatePickerList(String query) {
-    pickerList.removeAllViews();
-    firstPickerRow = null;
-    activePickerRow = null;
-
-    List<VizioCodes.Profile> matches = VizioCodes.filterProfiles(query);
-    if (matches.isEmpty()) {
-      TextView empty = new TextView(this);
-      empty.setText("No Vizio models match \"" + query.trim() + "\". Clear search to see all models.");
-      empty.setTextColor(TEXT_SECONDARY);
-      empty.setTextSize(14f);
-      empty.setPadding(dp(18), dp(18), dp(18), dp(18));
-      applyCardStyle(empty, false, false);
-      pickerList.addView(empty, lpMatchWrap(0, dp(4), 0, dp(8)));
-      return;
+  private void fillPicker(String q) {
+    pickerGrid.removeAllViews();
+    pickerFocus = null;
+    List<Catalog.Profile> found = Catalog.search(q);
+    int models = 0;
+    List<Catalog.Profile> bars = new ArrayList<>();
+    List<Catalog.Profile> others = new ArrayList<>();
+    for (Catalog.Profile p : found) {
+      models += p.models.size();
+      (p.kind == Catalog.Kind.SOUNDBAR ? bars : others).add(p);
     }
+    pickerCount.setText(found.isEmpty() ? "No match"
+        : found.size() + (found.size() == 1 ? " family · " : " families · ") + models + " models");
+    pickerGroup("Sound bars", bars, q);
+    pickerGroup("TVs & Blu-ray players", others, q);
+    if (found.isEmpty()) {
+      TextView none = lines(text(this, "Nothing matches “" + q.trim()
+          + "”. Try the start of the model number, like SB36, M51 or V21.", 15, TEXT_2, REGULAR), 2);
+      none.setPadding(dp(9), dp(20), dp(9), 0);
+      pickerGrid.addView(none);
+    }
+    View first = firstFocusable(pickerGrid);
+    if (pickerFocus == null) pickerFocus = first;
+    if (first != null) {
+      pickerSearch.setNextFocusDownId(first.getId());
+      first.setNextFocusUpId(pickerSearch.getId());
+    }
+  }
 
-    for (VizioCodes.Profile profile : matches) {
-      boolean isCurrent = !firstLoadPicker && profile.id.equals(activeProfile.id);
-      View row = makePickerRow(profile, isCurrent);
-      if (firstPickerRow == null) {
-        firstPickerRow = row;
+  private void pickerGroup(String title, List<Catalog.Profile> list, String q) {
+    if (list.isEmpty()) return;
+    TextView eb = eyebrow(this, title);
+    eb.setPadding(dp(9), dp(14), 0, dp(8));
+    pickerGrid.addView(eb);
+    for (int i = 0; i < list.size(); i += 3) {
+      LinearLayout r = new LinearLayout(this);
+      r.setOrientation(LinearLayout.HORIZONTAL);
+      for (int k = 0; k < 3; k++) {
+        View v = i + k < list.size() ? profileCard(list.get(i + k), q) : new View(this);
+        r.addView(v, lp(0, MATCH, 1f));
       }
-      if (isCurrent) {
-        activePickerRow = row;
-      }
-      pickerList.addView(row, lpMatchWrap(0, 0, 0, dp(8)));
-    }
-
-    if (firstPickerRow != null) {
-      firstPickerRow.setNextFocusUpId(pickerSearchInput.getId());
-      pickerSearchInput.setNextFocusDownId(firstPickerRow.getId());
-      pickerSearchClearBtn.setNextFocusDownId(firstPickerRow.getId());
+      pickerGrid.addView(r, lp(MATCH, WRAP));
     }
   }
 
-  private View makePickerRow(VizioCodes.Profile profile, boolean isCurrent) {
-    LinearLayout row = new LinearLayout(this);
-    row.setOrientation(LinearLayout.VERTICAL);
-    row.setPadding(dp(18), dp(12), dp(18), dp(12));
-    row.setFocusable(true);
-    row.setFocusableInTouchMode(true);
-    applyCardStyle(row, false, profile.tested);
+  private View profileCard(final Catalog.Profile p, String q) {
+    final String match = q == null || q.trim().isEmpty() ? null : p.matchedModel(q);
+    boolean current = !firstRun && p.id.equals(profile.id);
+    LinearLayout card = col(this);
+    card.setId(View.generateViewId());
+    card.setPadding(dp(23), dp(19), dp(21), dp(19));
+    card.setMinimumHeight(dp(164));
 
-    LinearLayout top = new LinearLayout(this);
-    top.setOrientation(LinearLayout.HORIZONTAL);
-    top.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout top = row(this);
+    FrameLayout glyph = new FrameLayout(this);
+    glyph.setBackground(round(alpha(ACCENT, 0.14f), 12));
+    glyph.addView(icon(this, kindIcon(p.kind), ACCENT), new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER));
+    top.addView(glyph, lp(dp(44), dp(44)));
+    top.addView(new View(this), lp(0, 1, 1f));
+    String badge = current ? "Current" : p.tested() ? "✓  Tested" : "Unconfirmed";
+    int badgeColor = current ? ACCENT : p.tested() ? GOOD : TEXT_3;
+    TextView b = text(this, badge, 11.5f, badgeColor, MEDIUM);
+    b.setPadding(dp(10), dp(5), dp(10), dp(6));
+    b.setBackground(round(current || p.tested() ? alpha(badgeColor, 0.14f) : SURFACE_2, 11));
+    top.addView(b);
+    card.addView(top);
 
-    TextView nameTv = new TextView(this);
-    nameTv.setText(profile.name + (isCurrent ? "  [Current]" : ""));
-    nameTv.setTextColor(TEXT_PRIMARY);
-    nameTv.setTextSize(16f);
-    nameTv.setTypeface(Typeface.DEFAULT_BOLD);
-    top.addView(nameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-    TextView badgeTv = new TextView(this);
-    badgeTv.setText(profile.testedStatus);
-    badgeTv.setTextColor(profile.tested ? TEXT_TESTED : TEXT_SECONDARY);
-    badgeTv.setTextSize(12f);
-    badgeTv.setTypeface(Typeface.MONOSPACE);
-    badgeTv.setPadding(dp(12), 0, 0, 0);
-    top.addView(badgeTv);
-
-    row.addView(top);
-
-    TextView metaTv = new TextView(this);
-    metaTv.setText(profile.category + " · " + countCodes(profile) + " NEC commands — " + profile.summary);
-    metaTv.setTextColor(0xFFE2E8F0);
-    metaTv.setTextSize(13f);
-    metaTv.setLineSpacing(dp(2), 1.0f);
-    row.addView(metaTv, lpMatchWrap(0, dp(4), 0, 0));
-
-    row.setOnFocusChangeListener((v, focused) -> applyCardStyle(v, focused, profile.tested));
-    row.setOnClickListener(v -> onProfileSelected(profile));
-    return row;
-  }
-
-  private void openPicker(boolean firstLoad) {
-    if (busy) {
-      cancelPending("Cancelled pending IR sequence.");
+    card.addView(lines(text(this, p.name, 16, TEXT, MEDIUM), 2), margins(lp(MATCH, WRAP), 0, dp(14), 0, 0));
+    StringBuilder ms = new StringBuilder();
+    for (String m : p.models) ms.append(ms.length() > 0 ? " · " : "").append(m);
+    card.addView(lines(text(this, ms.toString(), 12, TEXT_3, REGULAR), 2), margins(lp(MATCH, WRAP), 0, dp(7), 0, 0));
+    card.addView(new View(this), lp(MATCH, 0, 1f));
+    if (match != null) {
+      card.addView(oneLine(text(this, "Your model: " + match, 12.5f, ACCENT, MEDIUM)), margins(lp(MATCH, WRAP), 0, dp(10), 0, 0));
+    } else if (p.tested()) {
+      card.addView(oneLine(text(this, "Tested on " + p.testedOn, 12.5f, GOOD, REGULAR)), margins(lp(MATCH, WRAP), 0, dp(10), 0, 0));
     }
-    firstLoadPicker = firstLoad;
-    lastMainFocus = getCurrentFocus();
-    pickerSubtitleView.setText(firstLoad
-        ? "Select your Vizio soundbar or equipment to load its NEC IR commands (changeable anytime from Device in the top bar)"
-        : "Select a Vizio soundbar, TV, or Blu-Ray profile (Press Back to keep " + activeProfile.shortName + ")");
-    pickerCancelBtn.setVisibility(firstLoad ? View.GONE : View.VISIBLE);
-    pickerSearchInput.setText("");
-    populatePickerList("");
-
-    mainContainer.setVisibility(View.GONE);
-    guideOverlay.setVisibility(View.GONE);
-    pickerOverlay.setVisibility(View.VISIBLE);
-
-    View focusTarget = activePickerRow != null ? activePickerRow : firstPickerRow;
-    if (focusTarget != null) {
-      focusTarget.requestFocus();
-    }
-  }
-
-  private void closePicker() {
-    hideKeyboard(pickerSearchInput);
-    pickerOverlay.setVisibility(View.GONE);
-    mainContainer.setVisibility(View.VISIBLE);
-    View target = lastMainFocus != null ? lastMainFocus : deviceBtn;
-    if (target != null) {
-      target.requestFocus();
-    }
-  }
-
-  private void onProfileSelected(VizioCodes.Profile profile) {
-    hideKeyboard(pickerSearchInput);
-    getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-        .edit()
-        .putString(PREF_PROFILE_ID, profile.id)
-        .apply();
-    applyProfileToUi(profile, true);
-    pickerOverlay.setVisibility(View.GONE);
-    mainContainer.setVisibility(View.VISIBLE);
-    if (firstControlCard != null) {
-      firstControlCard.requestFocus();
-    }
-  }
-
-  private void hideKeyboard(View v) {
-    if (v == null) return;
-    InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-    if (imm != null) {
-      imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
-    }
-  }
-
-  private void applyProfileToUi(VizioCodes.Profile profile, boolean announceSelection) {
-    activeProfile = profile;
-    deviceBtn.setText("Device: " + profile.shortName);
-    deviceSubtitleView.setText(profile.name + "  ·  " + profile.testedStatus);
-    deviceSubtitleView.setTextColor(profile.tested ? TEXT_TESTED : TEXT_ACCENT);
-
-    populateMainBody(profile);
-    populateGuideBody(profile);
-    mainScroll.scrollTo(0, 0);
-
-    if (remoteMac == null) {
-      setStatus("Warning: remote MAC not found. Pair Alexa Voice Remote first.", true);
-    } else if (announceSelection) {
-      setStatus("Selected " + profile.name + " (" + profile.testedStatus + ") — aim remote and press OK.", false);
-    } else {
-      setStatus("Ready — aim remote at " + profile.shortName + " and press OK on a command.", false);
-    }
-
-    if (!profile.presets.isEmpty()) {
-      VizioCodes.Preset p0 = profile.presets.get(0);
-      setExplanation(p0.title, "One-Click Preset · " + p0.hexSummary, p0.explanation);
-    } else if (!profile.sections.isEmpty() && !profile.sections.get(0).codes.isEmpty()) {
-      VizioCodes.Section sec0 = profile.sections.get(0);
-      VizioCodes.Code c0 = sec0.codes.get(0);
-      setExplanation(c0.label, sec0.title + " · NEC " + c0.hex(), c0.explanation);
-    }
-  }
-
-  private void populateMainBody(VizioCodes.Profile profile) {
-    mainBody.removeAllViews();
-    firstControlCard = null;
-    View secondTopCard = null;
-
-    if (!profile.presets.isEmpty()) {
-      addHeaderLabel(mainBody, "One-Click Fidelity Presets");
-      List<VizioCodes.Preset> presets = profile.presets;
-      for (int i = 0; i < presets.size(); i += 2) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        VizioCodes.Preset left = presets.get(i);
-        View leftCard = makePresetCard(left);
-        row.addView(leftCard, cellLp(true));
-        if (firstControlCard == null) firstControlCard = leftCard;
-        if (i + 1 < presets.size()) {
-          VizioCodes.Preset right = presets.get(i + 1);
-          View rightCard = makePresetCard(right);
-          row.addView(rightCard, cellLp(false));
-          if (i == 0) secondTopCard = rightCard;
-        } else {
-          row.addView(new View(this), cellLp(false));
-        }
-        mainBody.addView(row, lpMatchWrap(0, 0, 0, dp(8)));
-      }
-    }
-
-    for (VizioCodes.Section sec : profile.sections) {
-      addHeaderLabel(mainBody, sec.title);
-      List<VizioCodes.Code> codes = sec.codes;
-      for (int i = 0; i < codes.size(); i += 2) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        VizioCodes.Code left = codes.get(i);
-        View leftCard = makeCodeCard(sec.title, left);
-        row.addView(leftCard, cellLp(true));
-        if (firstControlCard == null) firstControlCard = leftCard;
-        if (i + 1 < codes.size()) {
-          VizioCodes.Code right = codes.get(i + 1);
-          View rightCard = makeCodeCard(sec.title, right);
-          row.addView(rightCard, cellLp(false));
-          if (secondTopCard == null && firstControlCard == leftCard) secondTopCard = rightCard;
-        } else {
-          row.addView(new View(this), cellLp(false));
-        }
-        mainBody.addView(row, lpMatchWrap(0, 0, 0, dp(6)));
-      }
-    }
-
-    if (firstControlCard != null) {
-      firstControlCard.setNextFocusUpId(deviceBtn.getId());
-      deviceBtn.setNextFocusDownId(firstControlCard.getId());
-      guideBtn.setNextFocusDownId(
-          secondTopCard != null ? secondTopCard.getId() : firstControlCard.getId());
-      modeBtn.setNextFocusDownId(
-          secondTopCard != null ? secondTopCard.getId() : firstControlCard.getId());
-    }
-    if (secondTopCard != null) {
-      secondTopCard.setNextFocusUpId(modeBtn.getId());
-    }
-  }
-
-  private View buildGuideOverlay(int padH, int padV) {
-    LinearLayout overlay = new LinearLayout(this);
-    overlay.setOrientation(LinearLayout.VERTICAL);
-    overlay.setBackgroundColor(BG);
-    overlay.setPadding(padH, padV, padH, padV);
-
-    LinearLayout topBar = new LinearLayout(this);
-    topBar.setOrientation(LinearLayout.HORIZONTAL);
-    topBar.setGravity(Gravity.CENTER_VERTICAL);
-
-    LinearLayout left = new LinearLayout(this);
-    left.setOrientation(LinearLayout.VERTICAL);
-    TextView title = new TextView(this);
-    title.setText("All Vizio IR Emissions");
-    title.setTextColor(TEXT_PRIMARY);
-    title.setTextSize(22f);
-    title.setTypeface(Typeface.DEFAULT_BOLD);
-    left.addView(title);
-
-    guideSubtitleView = new TextView(this);
-    guideSubtitleView.setTextColor(TEXT_SECONDARY);
-    guideSubtitleView.setTextSize(13f);
-    left.addView(guideSubtitleView);
-    topBar.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-    closeGuideBtn = makeHeaderButton("Back to Controls");
-    closeGuideBtn.setOnFocusChangeListener((v, focused) -> applyCardStyle(v, focused, false));
-    closeGuideBtn.setOnClickListener(v -> closeGuide());
-    topBar.addView(closeGuideBtn);
-    overlay.addView(topBar, lpMatchWrap(0, 0, 0, dp(12)));
-
-    guideScroll = new ScrollView(this);
-    guideScroll.setFillViewport(true);
-    guideScroll.setVerticalScrollBarEnabled(true);
-    guideBody = new LinearLayout(this);
-    guideBody.setOrientation(LinearLayout.VERTICAL);
-    guideBody.setPadding(dp(4), dp(4), dp(4), dp(24));
-    guideScroll.addView(guideBody);
-    overlay.addView(guideScroll,
-        new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-    return overlay;
-  }
-
-  private void populateGuideBody(VizioCodes.Profile profile) {
-    guideBody.removeAllViews();
-    guideSubtitleView.setText(
-        profile.name + " · " + profile.testedStatus + " (Read-only — press Back to return)");
-
-    if (!profile.presets.isEmpty()) {
-      addHeaderLabel(guideBody, "One-Click Fidelity Presets");
-      for (VizioCodes.Preset preset : profile.presets) {
-        guideBody.addView(
-            makeGuideRow(preset.title, preset.hexSummary, preset.explanation, true),
-            lpMatchWrap(0, 0, 0, dp(6)));
-      }
-    }
-
-    for (VizioCodes.Section sec : profile.sections) {
-      addHeaderLabel(guideBody, sec.title);
-      for (VizioCodes.Code code : sec.codes) {
-        guideBody.addView(
-            makeGuideRow(code.label, "NEC " + code.hex() + " (" + code.id + ")", code.explanation, false),
-            lpMatchWrap(0, 0, 0, dp(6)));
-      }
-    }
-  }
-
-  private View makeGuideRow(String title, String badge, String explanation, boolean preset) {
-    LinearLayout row = new LinearLayout(this);
-    row.setOrientation(LinearLayout.VERTICAL);
-    row.setPadding(dp(16), dp(10), dp(16), dp(10));
-    row.setFocusable(true);
-    row.setFocusableInTouchMode(true);
-    applyCardStyle(row, false, preset);
-
-    LinearLayout top = new LinearLayout(this);
-    top.setOrientation(LinearLayout.HORIZONTAL);
-    top.setGravity(Gravity.CENTER_VERTICAL);
-
-    TextView titleTv = new TextView(this);
-    titleTv.setText(title);
-    titleTv.setTextColor(TEXT_PRIMARY);
-    titleTv.setTextSize(15f);
-    titleTv.setTypeface(Typeface.DEFAULT_BOLD);
-    top.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-    TextView badgeTv = new TextView(this);
-    badgeTv.setText(badge);
-    badgeTv.setTextColor(TEXT_ACCENT);
-    badgeTv.setTextSize(12f);
-    badgeTv.setTypeface(Typeface.MONOSPACE);
-    badgeTv.setPadding(dp(12), 0, 0, 0);
-    top.addView(badgeTv);
-
-    row.addView(top);
-
-    TextView bodyTv = new TextView(this);
-    bodyTv.setText(explanation);
-    bodyTv.setTextColor(0xFFE2E8F0);
-    bodyTv.setTextSize(13f);
-    bodyTv.setLineSpacing(dp(2), 1.0f);
-    row.addView(bodyTv, lpMatchWrap(0, dp(4), 0, 0));
-
-    row.setOnFocusChangeListener((v, focused) -> applyCardStyle(v, focused, preset));
-    return row;
-  }
-
-  private void openGuide() {
-    lastMainFocus = getCurrentFocus();
-    guideScroll.scrollTo(0, 0);
-    mainContainer.setVisibility(View.GONE);
-    guideOverlay.setVisibility(View.VISIBLE);
-    closeGuideBtn.requestFocus();
-  }
-
-  private void closeGuide() {
-    guideOverlay.setVisibility(View.GONE);
-    mainContainer.setVisibility(View.VISIBLE);
-    View target = lastMainFocus != null ? lastMainFocus : guideBtn;
-    if (target != null) {
-      target.requestFocus();
-    }
-  }
-
-  private View makePresetCard(VizioCodes.Preset preset) {
-    return makeCard(
-        preset.title,
-        preset.detail,
-        preset.badge,
-        "One-Click Preset · " + preset.hexSummary,
-        preset.explanation,
-        true,
-        () -> runPreset(preset));
-  }
-
-  private View makeCodeCard(String sectionTitle, VizioCodes.Code code) {
-    String meta = sectionTitle + " · NEC " + code.hex();
-    return makeCard(
-        code.label,
-        code.detail,
-        code.hex(),
-        meta,
-        code.explanation,
-        false,
-        () -> dispatchSingle(code));
-  }
-
-  private void addHeaderLabel(LinearLayout body, String text) {
-    TextView tv = new TextView(this);
-    tv.setText(text);
-    tv.setTextColor(TEXT_ACCENT);
-    tv.setTextSize(14f);
-    tv.setTypeface(Typeface.DEFAULT_BOLD);
-    body.addView(tv, lpMatchWrap(dp(4), dp(10), 0, dp(6)));
-  }
-
-  private View makeCard(
-      String title,
-      String detail,
-      String badge,
-      String explainMeta,
-      String explanation,
-      boolean preset,
-      Runnable onClick) {
-    LinearLayout card = new LinearLayout(this);
-    card.setOrientation(LinearLayout.HORIZONTAL);
-    card.setGravity(Gravity.CENTER_VERTICAL);
-    card.setPadding(dp(16), dp(12), dp(16), dp(12));
-    card.setFocusable(true);
-    card.setFocusableInTouchMode(true);
-    applyCardStyle(card, false, preset);
-
-    LinearLayout textCol = new LinearLayout(this);
-    textCol.setOrientation(LinearLayout.VERTICAL);
-
-    TextView titleTv = new TextView(this);
-    titleTv.setText(title);
-    titleTv.setTextColor(TEXT_PRIMARY);
-    titleTv.setTextSize(15f);
-    titleTv.setTypeface(Typeface.DEFAULT_BOLD);
-    titleTv.setSingleLine(true);
-    titleTv.setEllipsize(TextUtils.TruncateAt.END);
-    textCol.addView(titleTv);
-
-    TextView detailTv = new TextView(this);
-    detailTv.setText(detail);
-    detailTv.setTextColor(TEXT_SECONDARY);
-    detailTv.setTextSize(12f);
-    detailTv.setSingleLine(true);
-    detailTv.setEllipsize(TextUtils.TruncateAt.END);
-    textCol.addView(detailTv);
-
-    card.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-    TextView badgeTv = new TextView(this);
-    badgeTv.setText(badge);
-    badgeTv.setTextColor(TEXT_ACCENT);
-    badgeTv.setTextSize(12f);
-    badgeTv.setTypeface(Typeface.MONOSPACE);
-    badgeTv.setPadding(dp(12), 0, 0, 0);
-    card.addView(badgeTv);
-
-    card.setOnFocusChangeListener((v, focused) -> {
-      applyCardStyle(v, focused, preset);
-      v.setScaleX(focused ? 1.015f : 1f);
-      v.setScaleY(focused ? 1.015f : 1f);
-      if (focused) {
-        setExplanation(title, explainMeta, explanation);
-      }
-    });
-    card.setOnClickListener(v -> onClick.run());
+    bindFocus(card, new Ui.Surface(20, 5).colors(SURFACE, SURFACE_FOCUS), 1.04f, null);
+    card.setOnClickListener(v -> pickProfile(p, match));
+    if (current) pickerFocus = card;
     return card;
   }
 
-  private void toggleMode() {
-    if (busy) {
-      cancelPending("Cancelled pending IR sequence.");
-    }
-    flashPowerMode = !flashPowerMode;
-    updateModeLabel();
-    if (modeBtn != null && modeBtn.hasFocus()) {
-      showModeExplanation();
-    }
-    setStatus(
-        flashPowerMode
-            ? "Mode: Flash Power — OK writes IR code to Power slot (no TV BT toggle), then press Power."
-            : "Mode: Instant Blast — OK fires IR immediately without editing remote button table.",
-        false);
+  private void pickProfile(Catalog.Profile p, String match) {
+    String label = match != null ? match : p.shortName;
+    prefs.setProfile(p, label);
+    profile = p;
+    deviceLabel = label;
+    firstRun = false;
+    applyProfile();
+    focusBeforeOverlay = null;
+    closeOverlay();
+    status(TEXT_3, "Ready", "Point the remote at your " + noun() + " and press OK on any control.", false);
   }
 
-  private void showModeExplanation() {
-    if (flashPowerMode) {
-      setExplanation(
-          "Mode: Flash Power (Fallback)",
-          "KeyMapService · full_sync + state_switch",
-          "Instead of firing IR immediately, pressing OK programs the selected Vizio NEC code onto the remote's Power button (without BT_KEYPRESS so Power will not toggle the TV), then you aim and press Power.");
+  // --- code reference ----------------------------------------------------------------------------
+
+  private void openGuide() {
+    showOverlay(Layer.GUIDE, buildGuide(), true);
+    View f = firstFocusable(overlay);
+    if (f != null) f.requestFocus();
+  }
+
+  private View buildGuide() {
+    FrameLayout layerView = new FrameLayout(this);
+    layerView.setBackground(new Ui.Backdrop());
+    LinearLayout c = col(this);
+    c.setPadding(dp(48), dp(26), dp(48), dp(20));
+    c.setClipToPadding(false);
+    LinearLayout head = row(this);
+    LinearLayout titles = col(this);
+    titles.addView(text(this, "Code reference", 27, TEXT, LIGHT));
+    List<Catalog.Code> all = profile.codes();
+    titles.addView(oneLine(text(this, profile.name + "  ·  NEC, 38 kHz, address "
+        + String.format(Locale.US, "0x%02X", profile.address) + "  ·  " + all.size() + " codes", 13, TEXT_3, REGULAR)),
+        margins(lp(WRAP, WRAP), 0, dp(7), 0, 0));
+    head.addView(titles, lp(0, WRAP, 1f));
+    LinearLayout done = chip(R.drawable.ic_check, "Done", false, null);
+    done.setOnClickListener(v -> closeOverlay());
+    head.addView(done);
+    c.addView(head);
+
+    ScrollView sv = new ScrollView(this);
+    sv.setVerticalScrollBarEnabled(false);
+    sv.setClipToPadding(false);
+    sv.setVerticalFadingEdgeEnabled(true);
+    sv.setFadingEdgeLength(dp(22));
+    LinearLayout body = col(this);
+    Set<Integer> seen = new HashSet<>();
+    for (Catalog.Category cat : profile.categories) {
+      List<Catalog.Code> codes = new ArrayList<>();
+      for (Catalog.Code code : Catalog.Profile.codesOf(cat)) {
+        if (seen.add(code.pair())) codes.add(code);
+      }
+      guideSection(body, cat.title, codes);
+    }
+    if (!profile.keys.isEmpty()) {
+      List<Catalog.Code> extra = new ArrayList<>();
+      for (Catalog.Code code : profile.keys.values()) {
+        if (seen.add(code.pair())) extra.add(code);
+      }
+      guideSection(body, "Pass-through only", extra);
+    }
+    TextView src = lines(text(this, profile.source + " Codes are from Lucaslhm/Flipper-IRDB (CC0).", 12, TEXT_3, REGULAR), 3);
+    src.setPadding(dp(9), dp(16), dp(9), dp(8));
+    body.addView(src);
+    sv.setPadding(dp(10), 0, dp(10), 0);
+    sv.addView(body, new FrameLayout.LayoutParams(MATCH, WRAP));
+    c.addView(sv, margins(lp(MATCH, 0, 1f), -dp(15), dp(14), -dp(15), 0));
+    layerView.addView(c, new FrameLayout.LayoutParams(MATCH, MATCH));
+    return layerView;
+  }
+
+  private void guideSection(LinearLayout body, String title, List<Catalog.Code> codes) {
+    if (codes.isEmpty()) return;
+    TextView eb = eyebrow(this, title);
+    eb.setPadding(dp(9), dp(14), 0, dp(6));
+    body.addView(eb);
+    for (int i = 0; i < codes.size(); i += 2) {
+      LinearLayout r = new LinearLayout(this);
+      r.setOrientation(LinearLayout.HORIZONTAL);
+      for (int k = 0; k < 2; k++) {
+        r.addView(i + k < codes.size() ? guideRow(codes.get(i + k)) : new View(this), lp(0, MATCH, 1f));
+      }
+      body.addView(r, lp(MATCH, WRAP));
+    }
+  }
+
+  private View guideRow(Catalog.Code code) {
+    LinearLayout r = row(this);
+    r.setGravity(Gravity.TOP);
+    r.setPadding(dp(18), dp(12), dp(16), dp(12));
+    LinearLayout c = col(this);
+    c.addView(oneLine(text(this, code.label, 14, TEXT, MEDIUM)));
+    c.addView(lines(text(this, code.explanation, 12, TEXT_2, REGULAR), 3), margins(lp(MATCH, WRAP), 0, dp(5), 0, 0));
+    r.addView(c, lp(0, WRAP, 1f));
+    TextView hex = text(this, String.format(Locale.US, "%02X %02X", code.addr, code.cmd), 12.5f, TEXT_3, MONO);
+    hex.setPadding(dp(8), dp(3), dp(8), dp(4));
+    hex.setBackground(round(SURFACE_2, 8));
+    r.addView(hex, margins(lp(WRAP, WRAP), dp(12), 0, 0, 0));
+    bindFocus(r, new Ui.Surface(14, 4).colors(SURFACE, SURFACE_FOCUS), 1.02f, null);
+    return r;
+  }
+
+  // --- settings ----------------------------------------------------------------------------------
+
+  private void openSettings() {
+    View v = buildSettings();
+    showOverlay(Layer.SETTINGS, v, false);
+    View panel = ((ViewGroup) v).getChildAt(1);
+    panel.setTranslationX(dp(420));
+    panel.animate().translationX(0f).setDuration(280).setInterpolator(Ui.EASE).start();
+    View f = firstFocusable(panel);
+    if (f != null) f.requestFocus();
+  }
+
+  private View buildSettings() {
+    FrameLayout layerView = new FrameLayout(this);
+    View scrim = new View(this);
+    scrim.setBackgroundColor(SCRIM);
+    layerView.addView(scrim, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+    LinearLayout panel = col(this);
+    GradientDrawable bg = new GradientDrawable();
+    bg.setColor(PANEL);
+    float r = Ui.px(28);
+    bg.setCornerRadii(new float[] {r, r, 0, 0, 0, 0, r, r});
+    bg.setStroke(dp(1), STROKE);
+    panel.setBackground(bg);
+    panel.setPadding(dp(30), dp(28), dp(44), dp(24));
+    panel.addView(text(this, "Settings", 27, TEXT, LIGHT), margins(lp(WRAP, WRAP), dp(6), 0, 0, 0));
+
+    ScrollView sv = new ScrollView(this);
+    sv.setVerticalScrollBarEnabled(false);
+    sv.setClipToPadding(false);
+    LinearLayout body = col(this);
+
+    body.addView(settingsEyebrow("Remote"));
+    final String mac = sender.mac();
+    final LinearLayout remote = settingsRow(R.drawable.ic_remote, mac != null ? "Fire TV remote" : "No remote found",
+        mac != null ? "Ready · " + mac + "\nOK looks for it again" : "Pair it in Fire TV settings, then press OK here", null);
+    remote.setOnClickListener(v -> {
+      sender.refreshMac();
+      updateRemoteStatus();
+      View again = buildSettings();
+      showOverlay(Layer.SETTINGS, again, false);
+      View f = firstFocusable(((ViewGroup) again).getChildAt(1));
+      if (f != null) f.requestFocus();
+      idleStatus();
+    });
+    body.addView(remote);
+
+    body.addView(settingsEyebrow("Sending"));
+    final boolean program = prefs.programMode();
+    final List<View> rings = new ArrayList<>();
+    LinearLayout instant = radioRow("Instant (recommended)",
+        "The remote fires each code right away. Nothing on the remote changes.", !program, rings);
+    LinearLayout power = radioRow("Program the Power button",
+        "For remotes that ignore instant codes. Erases the remote's TV button setup until Fire TV writes it back.", program, rings);
+    instant.setOnClickListener(v -> setProgramMode(false, rings));
+    power.setOnClickListener(v -> setProgramMode(true, rings));
+    body.addView(instant);
+    body.addView(power);
+
+    body.addView(settingsEyebrow("Device"));
+    LinearLayout dev = settingsRow(kindIcon(profile.kind), "Change device", deviceLabel + " · " + profile.name, null);
+    dev.setOnClickListener(v -> openPicker());
+    body.addView(dev);
+    LinearLayout codes = settingsRow(R.drawable.ic_book, "Code reference", "Every code for this device, in hex", null);
+    codes.setOnClickListener(v -> openGuide());
+    body.addView(codes);
+
+    String version = "";
+    try {
+      version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+    } catch (PackageManager.NameNotFoundException ignored) {
+      version = "";
+    }
+    TextView about = lines(text(this, "Vizio Controls " + version + " · free and open source (MIT)\n"
+        + "IR codes: Flipper-IRDB (CC0). Method: firetv-remote-tricks (MIT).\n"
+        + "Not affiliated with VIZIO or Amazon.", 11.5f, TEXT_3, REGULAR), 4);
+    about.setPadding(dp(6), dp(22), 0, 0);
+    body.addView(about);
+    sv.addView(body, new FrameLayout.LayoutParams(MATCH, WRAP));
+    panel.addView(sv, margins(lp(MATCH, 0, 1f), -dp(4), dp(10), -dp(4), 0));
+
+    layerView.addView(panel, new FrameLayout.LayoutParams(dp(420), MATCH, Gravity.END));
+    return layerView;
+  }
+
+  private TextView settingsEyebrow(String s) {
+    TextView t = eyebrow(this, s);
+    t.setPadding(dp(10), dp(18), 0, dp(6));
+    return t;
+  }
+
+  private LinearLayout settingsRow(int iconRes, String title, String body, View lead) {
+    LinearLayout r = row(this);
+    r.setId(View.generateViewId());
+    r.setPadding(dp(18), dp(13), dp(16), dp(13));
+    if (lead != null) {
+      r.addView(lead, lp(dp(20), dp(20)));
     } else {
-      setExplanation(
-          "Mode: Instant Blast (Default)",
-          "KeyMapService · instant_blast",
-          "Pressing OK immediately emits the 38 kHz NEC IR command from the Alexa Voice Remote using InstantFire without altering the remote's Power, Mute, or Volume button mappings.");
+      r.addView(icon(this, iconRes, ACCENT), lp(dp(20), dp(20)));
     }
+    LinearLayout c = col(this);
+    c.addView(oneLine(text(this, title, 15, TEXT, MEDIUM)));
+    c.addView(lines(text(this, body, 12, TEXT_3, REGULAR), 3), margins(lp(MATCH, WRAP), 0, dp(5), 0, 0));
+    r.addView(c, margins(lp(0, WRAP, 1f), dp(14), 0, 0, 0));
+    bindFocus(r, new Ui.Surface(16, 4).colors(CLEAR, SURFACE_FOCUS).stroke(CLEAR), 1.02f, null);
+    return r;
   }
 
-  private void setExplanation(String title, String meta, String body) {
-    if (explainTitleView != null) explainTitleView.setText(title);
-    if (explainMetaView != null) explainMetaView.setText(meta);
-    if (explainBodyView != null) explainBodyView.setText(body);
+  private LinearLayout radioRow(String title, String body, boolean on, List<View> rings) {
+    FrameLayout ringView = new FrameLayout(this);
+    View inner = new View(this);
+    ringView.addView(inner, new FrameLayout.LayoutParams(dp(10), dp(10), Gravity.CENTER));
+    rings.add(ringView);
+    styleRing(ringView, on);
+    LinearLayout r = settingsRow(0, title, body, ringView);
+    r.setGravity(Gravity.TOP);
+    return r;
   }
 
-  private void updateModeLabel() {
-    modeBtn.setText(flashPowerMode ? "Mode: Flash Power" : "Mode: Instant Blast");
+  private void styleRing(FrameLayout ringView, boolean on) {
+    ringView.setBackground(ring(on ? ACCENT : TEXT_3, 2));
+    ringView.getChildAt(0).setBackground(on ? Ui.dot(ACCENT, 10) : null);
   }
 
-  private void updateRemoteLabel() {
-    remoteView.setText("Remote: " + (remoteMac != null ? remoteMac : "not found")
-        + "  ·  Menu key toggles mode  ·  Device button changes equipment");
+  private void setProgramMode(boolean on, List<View> rings) {
+    prefs.setProgramMode(on);
+    styleRing((FrameLayout) rings.get(0), !on);
+    styleRing((FrameLayout) rings.get(1), on);
+    updateRemoteStatus();
+    status(on ? ACCENT : TEXT_3, on ? "Power-button mode" : "Instant mode",
+        on ? "OK now programs the remote's Power button; then press Power." : "OK fires codes right away.", false);
   }
 
-  private void dispatchSingle(VizioCodes.Code code) {
-    if (!ensureReady()) return;
-    if (!flashPowerMode) {
-      KeyMapSender.Result res =
-          KeyMapSender.send(this, remoteMac, "instant_blast", NecIr.instantFireJson(code.addr, code.cmd));
-      setStatus(
-          res.ok
-              ? "Blasted " + code.label + " (" + code.hex() + ") -> " + remoteMac
-              : res.message,
-          !res.ok);
+  // --- confirm -----------------------------------------------------------------------------------
+
+  private void confirm(String title, String body, String action, final Runnable yes) {
+    FrameLayout layerView = new FrameLayout(this);
+    View scrim = new View(this);
+    scrim.setBackgroundColor(SCRIM);
+    layerView.addView(scrim, new FrameLayout.LayoutParams(MATCH, MATCH));
+    LinearLayout card = col(this);
+    GradientDrawable bg = round(PANEL, 24);
+    bg.setStroke(dp(1), STROKE);
+    card.setBackground(bg);
+    card.setPadding(dp(30), dp(26), dp(26), dp(22));
+    card.addView(text(this, title, 22, TEXT, LIGHT));
+    card.addView(lines(text(this, body, 14, TEXT_2, REGULAR), 4), margins(lp(MATCH, WRAP), 0, dp(12), 0, 0));
+    LinearLayout buttons = row(this);
+    buttons.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+    LinearLayout cancel = chip(0, "Cancel", false, null);
+    cancel.setOnClickListener(v -> closeOverlay());
+    LinearLayout go = chip(0, action, false, null);
+    ((TextView) go.getTag()).setTextColor(BAD);
+    ((Ui.Surface) go.getBackground()).accent(BAD);
+    go.setOnClickListener(v -> {
+      closeOverlay();
+      yes.run();
+    });
+    buttons.addView(cancel);
+    buttons.addView(go, margins(lp(WRAP, WRAP), dp(6), 0, 0, 0));
+    card.addView(buttons, margins(lp(MATCH, WRAP), 0, dp(22), 0, 0));
+    layerView.addView(card, new FrameLayout.LayoutParams(dp(500), WRAP, Gravity.CENTER));
+    showOverlay(Layer.CONFIRM, layerView, false);
+    cancel.requestFocus();
+  }
+
+  // --- remote pass-through -----------------------------------------------------------------------
+
+  private void startPass() {
+    if (prefs.programMode()) {
+      status(BAD, "Needs instant sending", "Pass-through sends a code per key press. Switch to Instant in Settings.", false);
       return;
     }
+    if (profile.keys.isEmpty() || sender.busy()) return;
+    FrameLayout layerView = new FrameLayout(this);
+    View scrim = new View(this);
+    scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+        new int[] {0x66040609, 0xE6040609}));
+    layerView.addView(scrim, new FrameLayout.LayoutParams(MATCH, MATCH));
 
-    Map<String, VizioCodes.Code> map = new LinkedHashMap<>();
-    map.put("Power", code);
-    flashTable(
-        map,
-        "Flashed " + code.label + " (" + code.hex() + ") onto Power! Aim at device and press Power.");
+    LinearLayout hud = col(this);
+    hud.setGravity(Gravity.CENTER_HORIZONTAL);
+    GradientDrawable bg = round(PANEL, 28);
+    bg.setStroke(dp(1), STROKE);
+    hud.setBackground(bg);
+    hud.setPadding(dp(30), dp(26), dp(30), dp(24));
+    hud.addView(eyebrow(this, "Remote pass-through"));
+    hud.addView(text(this, "Driving your " + deviceLabel, 21, TEXT, LIGHT), margins(lp(WRAP, WRAP), 0, dp(8), 0, 0));
+    passPad = new Ui.Dpad(this);
+    hud.addView(passPad, margins(lp(dp(176), dp(176)), 0, dp(20), 0, 0));
+    passLast = oneLine(text(this, "Press a key on your Fire TV remote", 13.5f, TEXT_2, MEDIUM));
+    hud.addView(passLast, margins(lp(WRAP, WRAP), 0, dp(18), 0, 0));
+    hud.addView(lines(text(this, "Arrows, OK, Back, play/pause, rewind and fast-forward go to the " + noun()
+        + ". The first press after a pause takes about 2 s.", 12, TEXT_3, REGULAR), 3),
+        margins(lp(MATCH, WRAP), 0, dp(10), 0, 0));
+    ((TextView) hud.getChildAt(hud.getChildCount() - 1)).setGravity(Gravity.CENTER);
+    TextView stop = text(this, "☰  Menu stops", 13, TEXT, MEDIUM);
+    stop.setPadding(dp(16), dp(8), dp(16), dp(9));
+    stop.setBackground(round(SURFACE_2, 18));
+    hud.addView(stop, margins(lp(WRAP, WRAP), 0, dp(16), 0, 0));
+    layerView.addView(hud, frameMargins(new FrameLayout.LayoutParams(dp(340), WRAP, Gravity.END | Gravity.CENTER_VERTICAL),
+        0, 0, dp(56), 0));
+    showOverlay(Layer.PASS, layerView, false);
+    mainLayer.animate().alpha(0.35f).setDuration(240).start();
+    status(ACCENT, "Pass-through on", "Your remote now drives the " + noun() + ". ☰ Menu stops.", false);
+    handler.removeCallbacks(passIdle);
+    handler.postDelayed(passIdle, PASS_IDLE_MS);
   }
 
-  private void runPreset(VizioCodes.Preset preset) {
-    if (!ensureReady()) return;
-    if (preset.steps.isEmpty()) return;
-
-    if (flashPowerMode) {
-      if (!preset.supportsFlash4Button || preset.steps.size() > 4) {
-        setStatus(
-            preset.title + " blasts " + preset.steps.size()
-                + " commands sequentially; switch to Instant Blast mode or flash individually.",
-            true);
-        return;
-      }
-      String[] slots = {"Power", "Mute", "VolumeUp", "VolumeDown"};
-      Map<String, VizioCodes.Code> map = new LinkedHashMap<>();
-      StringBuilder hint = new StringBuilder("Flashed ").append(preset.steps.size())
-          .append("-button ").append(preset.title).append("! Press:");
-      for (int i = 0; i < preset.steps.size(); i++) {
-        VizioCodes.Code c = preset.steps.get(i);
-        map.put(slots[i], c);
-        hint.append(i > 0 ? ", " : " ").append(slots[i]).append("=").append(c.label);
-      }
-      flashTable(map, hint.toString());
-      return;
-    }
-
-    if (preset.delayAfterFirstMs > 0L && preset.steps.size() > 1) {
-      VizioCodes.Code first = preset.steps.get(0);
-      busy = true;
-      setStatus(
-          "Step 1/" + preset.steps.size() + ": " + first.label + " (" + first.hex()
-              + ") — waiting " + (preset.delayAfterFirstMs / 1000L) + "s...",
-          false);
-      KeyMapSender.Result res = KeyMapSender.send(
-          this, remoteMac, "instant_blast", NecIr.instantFireJson(first.addr, first.cmd));
-      if (!res.ok) {
-        busy = false;
-        setStatus(res.message, true);
-        return;
-      }
-      runBlastSequence(
-          preset.steps.subList(1, preset.steps.size()),
-          preset.delayAfterFirstMs,
-          preset.doneMessage,
-          1,
-          preset.steps.size());
-      return;
-    }
-
-    runBlastSequence(preset.steps, 0L, preset.doneMessage, 0, preset.steps.size());
+  private static FrameLayout.LayoutParams frameMargins(FrameLayout.LayoutParams p, int l, int t, int r, int b) {
+    p.setMargins(l, t, r, b);
+    return p;
   }
 
-  private void runBlastSequence(
-      List<VizioCodes.Code> codes, long initialDelayMs, String doneMsg, int offset, int total) {
-    busy = true;
-    for (int idx = 0; idx < codes.size(); idx++) {
-      final int step = idx;
-      final VizioCodes.Code code = codes.get(idx);
-      handler.postDelayed(() -> {
-        setStatus(
-            "Blasting " + (offset + step + 1) + "/" + total + ": " + code.label
-                + " (" + code.hex() + ")...",
-            false);
-        KeyMapSender.Result res = KeyMapSender.send(
-            this, remoteMac, "instant_blast", NecIr.instantFireJson(code.addr, code.cmd));
-        if (!res.ok) {
-          cancelPending(res.message);
-          return;
-        }
-        if (step == codes.size() - 1) {
-          busy = false;
-          setStatus(doneMsg, false);
-        }
-      }, initialDelayMs + idx * BLAST_GAP_MS);
-    }
+  private void stopPass(String message) {
+    handler.removeCallbacks(passIdle);
+    mainLayer.animate().alpha(1f).setDuration(200).start();
+    if (layer == Layer.PASS) closeOverlay();
+    if (message != null) status(TEXT_3, "Pass-through off", message, false);
   }
 
-  private void flashTable(Map<String, VizioCodes.Code> map, String doneMsg) {
-    busy = true;
-    setStatus("Flashing table (step 1/2: full_sync)...", false);
-    KeyMapSender.Result syncRes =
-        KeyMapSender.send(this, remoteMac, "full_sync", NecIr.tableUpdateJson(map, false));
-    if (!syncRes.ok) {
-      busy = false;
-      setStatus(syncRes.message, true);
-      return;
-    }
-    handler.postDelayed(() -> {
-      setStatus("Flashing table (step 2/2: state_switch)...", false);
-      KeyMapSender.Result swRes =
-          KeyMapSender.send(this, remoteMac, "state_switch", NecIr.stateSwitchJson());
-      busy = false;
-      setStatus(swRes.ok ? doneMsg : swRes.message, !swRes.ok);
-    }, FLASH_SWITCH_DELAY_MS);
-  }
-
-  private boolean ensureReady() {
-    if (busy) {
-      setStatus("Sequence in progress — wait or press Back to cancel.", true);
+  private boolean passKey(KeyEvent e) {
+    int kc = e.getKeyCode();
+    if (kc == KeyEvent.KEYCODE_VOLUME_UP || kc == KeyEvent.KEYCODE_VOLUME_DOWN
+        || kc == KeyEvent.KEYCODE_VOLUME_MUTE || kc == KeyEvent.KEYCODE_HOME) {
       return false;
     }
-    if (remoteMac == null) {
-      remoteMac = KeyMapSender.resolveRemoteMac(this);
-      updateRemoteLabel();
+    boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+    if (kc == KeyEvent.KEYCODE_MENU) {
+      if (down && e.getRepeatCount() == 0) stopPass("Your remote controls the Fire TV again.");
+      return true;
     }
-    if (remoteMac == null) {
-      setStatus("Remote MAC still not found; check Bluetooth pairing.", true);
-      return false;
-    }
+    Catalog.Key k = keyFor(kc);
+    if (k == null || !down) return true;
+    long now = SystemClock.uptimeMillis();
+    if (e.getRepeatCount() > 0 && now - passKeyAt < PASS_REPEAT_MS) return true;
+    passKeyAt = now;
+    Catalog.Code code = profile.keys.get(k);
+    if (code == null) return true;
+    KeyMapSender.Result r = sender.blast(code);
+    passPad.flash(k, r.ok ? ACCENT : BAD);
+    passLast.setTextColor(r.ok ? ACCENT : BAD);
+    passLast.setText(r.ok ? code.label + "  →  " + deviceLabel : r.message);
+    handler.removeCallbacks(passIdle);
+    handler.postDelayed(passIdle, PASS_IDLE_MS);
     return true;
   }
 
-  private void cancelPending(String msg) {
-    handler.removeCallbacksAndMessages(null);
-    busy = false;
-    setStatus(msg, true);
-  }
-
-  private void setStatus(String text, boolean error) {
-    statusView.setText(text);
-    statusView.setTextColor(error ? 0xFFFCA5A5 : TEXT_PRIMARY);
-  }
-
-  private static int countCodes(VizioCodes.Profile profile) {
-    int total = 0;
-    for (VizioCodes.Section sec : profile.sections) {
-      total += sec.codes.size();
+  private static Catalog.Key keyFor(int kc) {
+    switch (kc) {
+      case KeyEvent.KEYCODE_DPAD_UP:
+        return Catalog.Key.UP;
+      case KeyEvent.KEYCODE_DPAD_DOWN:
+        return Catalog.Key.DOWN;
+      case KeyEvent.KEYCODE_DPAD_LEFT:
+        return Catalog.Key.LEFT;
+      case KeyEvent.KEYCODE_DPAD_RIGHT:
+        return Catalog.Key.RIGHT;
+      case KeyEvent.KEYCODE_DPAD_CENTER:
+      case KeyEvent.KEYCODE_ENTER:
+      case KeyEvent.KEYCODE_NUMPAD_ENTER:
+      case KeyEvent.KEYCODE_BUTTON_A:
+        return Catalog.Key.OK;
+      case KeyEvent.KEYCODE_BACK:
+      case KeyEvent.KEYCODE_BUTTON_B:
+        return Catalog.Key.BACK;
+      case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+      case KeyEvent.KEYCODE_MEDIA_PLAY:
+      case KeyEvent.KEYCODE_MEDIA_PAUSE:
+        return Catalog.Key.PLAY_PAUSE;
+      case KeyEvent.KEYCODE_MEDIA_REWIND:
+        return Catalog.Key.REWIND;
+      case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+        return Catalog.Key.FAST_FORWARD;
+      default:
+        return null;
     }
-    return total;
   }
 
-  private void applyCardStyle(View v, boolean focused, boolean highlight) {
-    GradientDrawable d = new GradientDrawable();
-    d.setCornerRadius(dp(8));
-    d.setColor(focused ? CARD_FOCUS_BG : (highlight ? PRESET_BG : CARD_BG));
-    d.setStroke(dp(focused ? 3 : 1), focused ? BORDER_FOCUS : BORDER_IDLE);
-    v.setBackground(d);
+  // ---------------------------------------------------------------------------------------------
+
+  private static int kindIcon(Catalog.Kind k) {
+    switch (k) {
+      case TV:
+        return R.drawable.ic_tv;
+      case BLURAY:
+        return R.drawable.ic_disc;
+      default:
+        return R.drawable.ic_soundbar;
+    }
   }
 
-  private LinearLayout.LayoutParams cellLp(boolean leftCell) {
-    LinearLayout.LayoutParams lp =
-        new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-    lp.setMargins(leftCell ? 0 : dp(5), 0, leftCell ? dp(5) : 0, 0);
-    return lp;
-  }
-
-  private LinearLayout.LayoutParams lpMatchWrap(int l, int t, int r, int b) {
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    lp.setMargins(l, t, r, b);
-    return lp;
-  }
-
-  private int dp(int v) {
-    return Math.round(v * getResources().getDisplayMetrics().density);
+  private static int iconFor(Catalog.Icon i) {
+    switch (i) {
+      case SOUND:
+        return R.drawable.ic_sound;
+      case SPEAKERS:
+        return R.drawable.ic_speakers;
+      case LEVELS:
+        return R.drawable.ic_levels;
+      case INPUTS:
+        return R.drawable.ic_inputs;
+      case POWER:
+        return R.drawable.ic_power;
+      case SYSTEM:
+        return R.drawable.ic_system;
+      case MENUS:
+        return R.drawable.ic_dpad;
+      case CHANNELS:
+        return R.drawable.ic_channels;
+      case APPS:
+        return R.drawable.ic_apps;
+      case PLAYBACK:
+        return R.drawable.ic_play;
+      case NUMBERS:
+        return R.drawable.ic_numbers;
+      case QUICK:
+      default:
+        return R.drawable.ic_quick;
+    }
   }
 }

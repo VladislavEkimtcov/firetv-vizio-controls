@@ -32,7 +32,7 @@ KEYSTORE=${KEYSTORE:-$PWD/release.keystore}
 KEYPASS=${KEYPASS:-vizioirtv}
 if [[ ! -f $KEYSTORE ]]; then
   "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$KEYSTORE" -alias app -keyalg RSA -keysize 2048 \
-    -validity 10000 -storepass "$KEYPASS" -keypass "$KEYPASS" -dname "CN=Vizio IR TV" >/dev/null
+    -validity 10000 -storepass "$KEYPASS" -keypass "$KEYPASS" -dname "CN=FireTV Vizio Controls" >/dev/null
   echo "created signing key $KEYSTORE (back it up: updates must be signed with the same key)"
 fi
 

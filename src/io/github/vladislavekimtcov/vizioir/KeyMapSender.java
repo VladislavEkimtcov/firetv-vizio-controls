@@ -7,10 +7,15 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.provider.Settings;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Sends KeyMapService intents to Fire OS's com.amazon.device.bluetoothkeymaplib. */
+/**
+ * Talks to Fire OS's com.amazon.device.bluetoothkeymaplib KeyMapService, the system app that gives
+ * the remote its IR button tables. The service is exported without a permission, so a normal app
+ * can ask the remote to fire an IR code (instant_blast) or rewrite its tables (full_sync).
+ */
 final class KeyMapSender {
   private static final String KEYMAP_PKG = "com.amazon.device.bluetoothkeymaplib";
   private static final String KEYMAP_CLS = KEYMAP_PKG + ".service.KeyMapService";
@@ -31,44 +36,52 @@ final class KeyMapSender {
 
   private KeyMapSender() {}
 
+  /**
+   * The paired Fire TV remote's Bluetooth address. Fire OS keeps it in dcs_remote_address; when
+   * that is empty, the bonded devices are searched: a device named like a remote first, then any
+   * Bluetooth LE device that is not audio (game controllers are LE too, so names come first).
+   */
   static String resolveRemoteMac(Context ctx) {
     String secure = Settings.Secure.getString(ctx.getContentResolver(), "dcs_remote_address");
-    if (isMac(secure)) return secure;
+    if (isMac(secure)) return secure.trim();
     String global = Settings.Global.getString(ctx.getContentResolver(), "dcs_remote_address");
-    if (isMac(global)) return global;
+    if (isMac(global)) return global.trim();
 
     BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
     if (bt == null) return null;
     try {
       Set<BluetoothDevice> bonded = bt.getBondedDevices();
       if (bonded == null) return null;
-      String fallback = null;
+      String named = null;
+      String le = null;
+      String any = null;
       for (BluetoothDevice dev : bonded) {
         String addr = dev.getAddress();
         if (!isMac(addr)) continue;
         BluetoothClass bc = dev.getBluetoothClass();
-        if (bc != null && bc.getMajorDeviceClass() == BluetoothClass.Device.Major.AUDIO_VIDEO) {
-          continue;
-        }
+        if (bc != null && bc.getMajorDeviceClass() == BluetoothClass.Device.Major.AUDIO_VIDEO) continue;
+        String name = dev.getName() != null ? dev.getName().toLowerCase(Locale.US) : "";
+        if (named == null && (name.contains("remote") || name.startsWith("amazon"))) named = addr;
         int type = dev.getType();
-        if (type == BluetoothDevice.DEVICE_TYPE_LE || type == BluetoothDevice.DEVICE_TYPE_DUAL) {
-          return addr;
+        if (le == null && (type == BluetoothDevice.DEVICE_TYPE_LE || type == BluetoothDevice.DEVICE_TYPE_DUAL)) {
+          le = addr;
         }
-        if (fallback == null) fallback = addr;
+        if (any == null) any = addr;
       }
-      return fallback;
+      if (named != null) return named;
+      return le != null ? le : any;
     } catch (SecurityException ignored) {
       return null;
     }
   }
 
-  private static boolean isMac(String s) {
+  static boolean isMac(String s) {
     return s != null && MAC_RE.matcher(s.trim()).matches();
   }
 
   static Result send(Context ctx, String remoteMac, String action, String json) {
     if (!isMac(remoteMac)) {
-      return new Result(false, "Remote Bluetooth MAC not found");
+      return new Result(false, "No paired Fire TV remote found");
     }
     Intent i = new Intent(KEYMAP_ACTION);
     i.setComponent(new ComponentName(KEYMAP_PKG, KEYMAP_CLS));
@@ -78,11 +91,12 @@ final class KeyMapSender {
     try {
       ComponentName started = ctx.startService(i);
       if (started == null) {
-        return new Result(false, "KeyMapService missing or disabled (" + KEYMAP_PKG + ")");
+        return new Result(false, "This Fire TV has no remote key map service");
       }
-      return new Result(true, "Sent " + action + " to " + remoteMac);
+      return new Result(true, null);
     } catch (Throwable t) {
-      return new Result(false, action + " failed: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+      return new Result(false, "Fire OS refused: " + t.getClass().getSimpleName()
+          + (t.getMessage() != null ? ": " + t.getMessage() : ""));
     }
   }
 }

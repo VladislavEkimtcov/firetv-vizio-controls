@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installs Vizio M512a IR on the Fire TV over ADB without waking the screen unless --launch is passed.
-#   ./install.sh [--build] [--launch]
+# Installs FireTV Vizio Controls over ADB. Doesn't open it (or wake the TV) unless --launch is given.
+#   ADB_SERIAL=<fire-tv-ip>:5555 ./install.sh [--build] [--launch]
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 

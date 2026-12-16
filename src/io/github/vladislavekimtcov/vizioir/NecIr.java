@@ -43,12 +43,12 @@ public final class NecIr {
    * VolumeDown, Mute). Power omits BT_KEYPRESS by default so firing IR does not toggle a Fire TV.
    */
   public static String tableUpdateJson(
-      Map<String, VizioCodes.Code> buttons, boolean withBtPower) {
+      Map<String, Catalog.Code> buttons, boolean withBtPower) {
     StringBuilder sb = new StringBuilder(512);
     sb.append("{\"TableUpdate\":{\"UNKNOWN\":{\"ID\":\"").append(TABLE_ID).append('"');
     for (String button : TABLE_BUTTONS) {
       sb.append(",\"").append(button).append("\":[");
-      VizioCodes.Code code = buttons.get(button);
+      Catalog.Code code = buttons.get(button);
       if (code != null) {
         sb.append(irActionJson(code.addr, code.cmd, "IROptional"));
         if ("Power".equals(button) && withBtPower) {

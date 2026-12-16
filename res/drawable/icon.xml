@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="48dp" android:height="48dp"
     android:viewportWidth="48" android:viewportHeight="48">
-    <path android:fillColor="#FF111827" android:pathData="M0,0h48v48h-48z" />
-    <!-- Soundbar + speaker cone + IR waves -->
-    <path android:fillColor="#FFF59E0B"
-        android:pathData="M8,20h10l9,-7v22l-9,-7H8z" />
-    <path android:strokeColor="#FF38BDF8" android:strokeWidth="2.6" android:strokeLineCap="round"
-        android:fillColor="@android:color/transparent"
-        android:pathData="M31.5,18.5c3,3 3,8 0,11M35.5,14.5c5,5 5,14 0,19" />
+    <path android:pathData="M12,0h24a12,12 0 0 1 12,12v24a12,12 0 0 1 -12,12h-24a12,12 0 0 1 -12,-12v-24a12,12 0 0 1 12,-12z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="0"
+                android:endX="48" android:endY="48"
+                android:startColor="#FFFFA04C" android:endColor="#FFFF6A5C" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M10.2,24a3.8,3.8 0 1,0 7.6,0a3.8,3.8 0 1,0 -7.6,0z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:pathData="M21.6,18a8,8 0 0 1 0,12 M27.4,13.6a14,14 0 0 1 0,20.8 M33.2,9.2a20,20 0 0 1 0,29.6" />
 </vector>
