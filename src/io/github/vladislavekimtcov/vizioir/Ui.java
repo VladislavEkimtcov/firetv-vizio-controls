@@ -11,6 +11,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -25,6 +26,7 @@ import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.lang.reflect.Method;
 
@@ -653,6 +655,86 @@ final class Ui {
         x += w + hGap;
         line = Math.max(line, h);
       }
+    }
+  }
+
+  /**
+   * ScrollView whose vertical edge fade sits flush on the viewport bounds and composites via an
+   * offscreen layer so cards fade cleanly into the Backdrop without darkening or padding insets.
+   */
+  static final class FadeScrollView extends ScrollView {
+    private final Paint fadePaint = new Paint();
+    private final int fadePx;
+    private int shaderLen;
+    private LinearGradient topGrad;
+    private LinearGradient botGrad;
+
+    FadeScrollView(Context c, int fadeDp) {
+      super(c);
+      fadePx = dp(fadeDp);
+      setVerticalScrollBarEnabled(false);
+      fadePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+    }
+
+    @Override
+    protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect) {
+      if (getChildCount() > 0) {
+        View child = getChildAt(0);
+        Rect r = new Rect(rect);
+        r.top = Math.max(0, r.top - child.getPaddingTop());
+        r.bottom = Math.min(child.getHeight(), r.bottom + child.getPaddingBottom());
+        return super.computeScrollDeltaToGetChildRectOnScreen(r);
+      }
+      return super.computeScrollDeltaToGetChildRectOnScreen(rect);
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas c) {
+      if (getChildCount() == 0 || fadePx <= 0) {
+        super.dispatchDraw(c);
+        return;
+      }
+      int h = getHeight();
+      int w = getWidth();
+      int len = Math.min(fadePx, h / 2);
+      if (w <= 0 || len <= 0) {
+        super.dispatchDraw(c);
+        return;
+      }
+      View child = getChildAt(0);
+      int sx = getScrollX();
+      int sy = getScrollY();
+      int maxScroll = Math.max(0, child.getHeight() - h);
+      float topAlpha = sy <= 0 ? 0f : Math.min(1f, sy / (float) len);
+      float botAlpha = sy >= maxScroll ? 0f : Math.min(1f, (maxScroll - sy) / (float) len);
+      if (topAlpha <= 0f && botAlpha <= 0f) {
+        super.dispatchDraw(c);
+        return;
+      }
+      if (shaderLen != len) {
+        shaderLen = len;
+        topGrad = new LinearGradient(0, 0, 0, len, 0xFF000000, 0, Shader.TileMode.CLAMP);
+        botGrad = new LinearGradient(0, 0, 0, len, 0, 0xFF000000, Shader.TileMode.CLAMP);
+      }
+      int save = c.saveLayer(sx, sy, sx + w, sy + h, null);
+      super.dispatchDraw(c);
+      if (topAlpha > 0f) {
+        c.save();
+        c.translate(sx, sy);
+        fadePaint.setShader(topGrad);
+        fadePaint.setAlpha(Math.round(255 * topAlpha));
+        c.drawRect(0, 0, w, len, fadePaint);
+        c.restore();
+      }
+      if (botAlpha > 0f) {
+        c.save();
+        c.translate(sx, sy + h - len);
+        fadePaint.setShader(botGrad);
+        fadePaint.setAlpha(Math.round(255 * botAlpha));
+        c.drawRect(0, 0, w, len, fadePaint);
+        c.restore();
+      }
+      c.restoreToCount(save);
     }
   }
 }

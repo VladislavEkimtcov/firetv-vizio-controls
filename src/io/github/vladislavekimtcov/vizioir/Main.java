@@ -539,13 +539,11 @@ public final class Main extends Activity {
     contentSubtitle = oneLine(text(this, "", 13, TEXT_3, REGULAR));
     c.addView(contentTitle, margins(lp(WRAP, WRAP), dp(6), dp(2), 0, 0));
     c.addView(contentSubtitle, margins(lp(WRAP, WRAP), dp(7), dp(6), 0, 0));
-    contentScroll = new ScrollView(this);
-    contentScroll.setVerticalScrollBarEnabled(false);
-    contentScroll.setClipToPadding(false);
-    contentScroll.setPadding(dp(10), dp(6), dp(10), dp(10));
-    contentScroll.setVerticalFadingEdgeEnabled(true);
-    contentScroll.setFadingEdgeLength(dp(22));
+    contentScroll = new Ui.FadeScrollView(this, 22);
     controlsBox = col(this);
+    controlsBox.setClipChildren(false);
+    controlsBox.setClipToPadding(false);
+    controlsBox.setPadding(dp(10), dp(6), dp(10), dp(10));
     contentScroll.addView(controlsBox, new FrameLayout.LayoutParams(MATCH, WRAP));
     // Keep clipping here: this clip is the scroll view's own bounds, glow margin included.
     c.addView(contentScroll, margins(lp(MATCH, 0, 1f), -dp(10), dp(8), -dp(10), 0));
@@ -1260,13 +1258,11 @@ public final class Main extends Activity {
     sr.addView(pickerCount, margins(lp(WRAP, WRAP), dp(18), 0, dp(4), 0));
     c.addView(sr, margins(lp(MATCH, WRAP), -dp(4), dp(18), 0, 0));
 
-    ScrollView sv = new ScrollView(this);
-    sv.setVerticalScrollBarEnabled(false);
-    sv.setClipToPadding(false);
-    sv.setPadding(dp(12), dp(4), dp(12), dp(8));
-    sv.setVerticalFadingEdgeEnabled(true);
-    sv.setFadingEdgeLength(dp(22));
+    ScrollView sv = new Ui.FadeScrollView(this, 22);
     pickerGrid = col(this);
+    pickerGrid.setClipChildren(false);
+    pickerGrid.setClipToPadding(false);
+    pickerGrid.setPadding(dp(12), dp(4), dp(12), dp(8));
     sv.addView(pickerGrid, new FrameLayout.LayoutParams(MATCH, WRAP));
     c.addView(sv, margins(lp(MATCH, 0, 1f), -dp(17), dp(8), -dp(17), 0));
     c.addView(lines(text(this,
@@ -1399,12 +1395,11 @@ public final class Main extends Activity {
     head.addView(done);
     c.addView(head);
 
-    ScrollView sv = new ScrollView(this);
-    sv.setVerticalScrollBarEnabled(false);
-    sv.setClipToPadding(false);
-    sv.setVerticalFadingEdgeEnabled(true);
-    sv.setFadingEdgeLength(dp(22));
+    ScrollView sv = new Ui.FadeScrollView(this, 22);
     LinearLayout body = col(this);
+    body.setClipChildren(false);
+    body.setClipToPadding(false);
+    body.setPadding(dp(10), 0, dp(10), 0);
     Set<Integer> seen = new HashSet<>();
     for (Catalog.Category cat : profile.categories) {
       List<Catalog.Code> codes = new ArrayList<>();
@@ -1423,7 +1418,6 @@ public final class Main extends Activity {
     TextView src = lines(text(this, profile.source + " Codes are from Lucaslhm/Flipper-IRDB (CC0).", 12, TEXT_3, REGULAR), 3);
     src.setPadding(dp(9), dp(16), dp(9), dp(8));
     body.addView(src);
-    sv.setPadding(dp(10), 0, dp(10), 0);
     sv.addView(body, new FrameLayout.LayoutParams(MATCH, WRAP));
     c.addView(sv, margins(lp(MATCH, 0, 1f), -dp(15), dp(14), -dp(15), 0));
     layerView.addView(c, new FrameLayout.LayoutParams(MATCH, MATCH));
@@ -1509,13 +1503,11 @@ public final class Main extends Activity {
     head.addView(done, margins(lp(WRAP, WRAP), dp(16), 0, 0, 0));
     c.addView(head);
 
-    ScrollView sv = new ScrollView(this);
-    sv.setVerticalScrollBarEnabled(false);
-    sv.setClipToPadding(false);
-    sv.setVerticalFadingEdgeEnabled(true);
-    sv.setFadingEdgeLength(dp(22));
-    sv.setPadding(dp(10), dp(4), dp(10), dp(8));
+    ScrollView sv = new Ui.FadeScrollView(this, 22);
     LinearLayout body = col(this);
+    body.setClipChildren(false);
+    body.setClipToPadding(false);
+    body.setPadding(dp(10), dp(4), dp(10), dp(8));
 
     if (mt.manual != null) {
       body.addView(manualSectionCard("What it does", mt.manual.effect, ACCENT), lp(MATCH, WRAP));
