@@ -84,7 +84,28 @@ public final class Main extends Activity {
   private static final long PASS_REPEAT_MS = 450L;
   private static final long PASS_IDLE_MS = 120_000L;
 
-  private enum Layer { NONE, PICKER, GUIDE, SETTINGS, CONFIRM, PASS }
+  private enum Layer { NONE, PICKER, GUIDE, SETTINGS, CONFIRM, PASS, MANUAL }
+
+  private static final class ManualTarget {
+    final String title;
+    final String menuHint;
+    final Catalog.Code code;
+    final Catalog.Manual manual;
+    final Catalog.Choice choice;
+    final Catalog.Preset preset;
+    final boolean fromControl;
+
+    ManualTarget(String title, String menuHint, Catalog.Code code, Catalog.Manual manual,
+        Catalog.Choice choice, Catalog.Preset preset, boolean fromControl) {
+      this.title = title;
+      this.menuHint = menuHint;
+      this.code = code;
+      this.manual = manual;
+      this.choice = choice;
+      this.preset = preset;
+      this.fromControl = fromControl;
+    }
+  }
 
   private final Handler handler = new Handler(Looper.getMainLooper());
   private Prefs prefs;
@@ -123,7 +144,10 @@ public final class Main extends Activity {
 
   private TextView detailTitle;
   private TextView detailMeta;
+  private TextView detailMore;
   private TextView detailBody;
+  private ManualTarget focusedManual;
+  private ManualTarget lastCategoryManual;
   private Ui.IrWaves statusWaves;
   private TextView statusTitle;
   private TextView statusBody;
@@ -208,7 +232,7 @@ public final class Main extends Activity {
       if (first) {
         if (layer == Layer.NONE) {
           openSettings();
-        } else if (layer == Layer.SETTINGS) {
+        } else if (layer == Layer.SETTINGS || layer == Layer.MANUAL) {
           closeOverlay();
         }
       }
@@ -230,6 +254,7 @@ public final class Main extends Activity {
       case GUIDE:
       case SETTINGS:
       case CONFIRM:
+      case MANUAL:
         closeOverlay();
         return;
       case PASS:
@@ -418,7 +443,8 @@ public final class Main extends Activity {
 
     settingsChip = chip(R.drawable.ic_settings, null, false, focused -> {
       if (focused) {
-        showDetail("Settings", "☰ Menu", "The remote, how codes are sent, and the device. The ☰ Menu button opens it too.");
+        showDetail("Settings & manual", "☰ Menu",
+            "Full manual reference for the selected command, plus remote, sending mode and device.");
       }
     });
     settingsChip.setOnClickListener(v -> openSettings());
@@ -538,6 +564,11 @@ public final class Main extends Activity {
     top.addView(detailTitle, lp(0, WRAP, 1f));
     detailMeta = oneLine(text(this, "", 12, TEXT_3, MONO));
     top.addView(detailMeta, margins(lp(WRAP, WRAP), dp(12), 0, 0, 0));
+    detailMore = oneLine(text(this, "☰ for more details", 11.5f, TEXT_2, MEDIUM));
+    detailMore.setPadding(dp(9), dp(3), dp(9), dp(4));
+    detailMore.setBackground(round(SURFACE_2, 10));
+    detailMore.setVisibility(View.GONE);
+    top.addView(detailMore, margins(lp(WRAP, WRAP), dp(10), 0, 0, 0));
     d.addView(top);
     detailBody = lines(text(this, "", 13, TEXT_2, REGULAR), 2);
     detailBody.setMinLines(2);
@@ -562,6 +593,8 @@ public final class Main extends Activity {
   private void applyProfile() {
     categoryIndex = -1;
     lastContentFocus = null;
+    focusedManual = null;
+    lastCategoryManual = null;
     rebuildRail();
     selectCategory(0, false);
     TextView label = (TextView) deviceChip.getTag();
@@ -577,6 +610,8 @@ public final class Main extends Activity {
     if (index == categoryIndex) return;
     categoryIndex = index;
     lastContentFocus = null;
+    focusedManual = null;
+    lastCategoryManual = null;
     Catalog.Category cat = profile.categories.get(index);
     contentTitle.setText(cat.title);
     contentSubtitle.setText(cat.subtitle);
@@ -592,14 +627,22 @@ public final class Main extends Activity {
   }
 
   private void showDetail(String title, String meta, String body) {
+    showDetail(title, meta, body, null);
+  }
+
+  private void showDetail(String title, String meta, String body, ManualTarget target) {
     detailTitle.setText(title);
     detailMeta.setTypeface(REGULAR);
     detailMeta.setText(meta);
     detailBody.setText(body);
+    focusedManual = target;
+    if (target != null) lastCategoryManual = target;
+    boolean hasManual = target != null && target.manual != null;
+    detailMore.setVisibility(hasManual ? View.VISIBLE : View.GONE);
   }
 
-  private void showCode(String title, Catalog.Code code, String body) {
-    showDetail(title, "", body);
+  private void showCode(String title, Catalog.Code code, String body, ManualTarget target) {
+    showDetail(title, "", body, target);
     detailMeta.setTypeface(MONO);
     detailMeta.setText((code.ledName != null ? code.ledName + " LED · " : "") + "NEC " + code.hex());
   }
@@ -703,10 +746,11 @@ public final class Main extends Activity {
     t.addView(c, lp(0, WRAP, 1f));
     final Ui.Surface s = new Ui.Surface(16, 5).colors(SURFACE, SURFACE_FOCUS);
     if (a.confirm) s.accent(BAD);
+    final ManualTarget mt = new ManualTarget(a.title, "Effect, LEDs & notes", a.code, a.code.manual, null, null, true);
     bindFocus(t, s, 1.045f, focused -> {
       if (focused) {
         lastContentFocus = t;
-        showCode(a.title, a.code, a.explanation + (a.confirm ? " Asks first." : ""));
+        showCode(a.title, a.code, a.explanation + (a.confirm ? " Asks first." : ""), mt);
       }
     });
     t.setOnClickListener(v -> {
@@ -738,17 +782,20 @@ public final class Main extends Activity {
       pill.setCompoundDrawablePadding(dp(7));
       final Ui.Surface s = new Ui.Surface(24, 4).colors(SURFACE, SURFACE_FOCUS)
           .selectedStyle(alpha(ACCENT, 0.16f), alpha(ACCENT, 0.6f), false);
+      final Catalog.Manual manual = o.code.manual != null ? o.code.manual : c.manual;
+      final ManualTarget mt = new ManualTarget(c.title + ": " + o.label,
+          "LEDs, behavior & all options", o.code, manual, c, null, true);
       bindFocus(pill, s, 1.07f, focused -> {
         stylePill(pill, s);
         if (focused) {
           lastContentFocus = pill;
           String last = s.selected() ? " Last value sent from this app." : "";
-          showCode(c.title + ": " + o.label, o.code, o.code.explanation + last);
+          showCode(c.title + ": " + o.label, o.code, o.code.explanation + last, mt);
         }
       });
       pill.setOnClickListener(v -> {
         if (send(o.code, c.title + ": " + o.label, s)) {
-          showCode(c.title + ": " + o.label, o.code, o.code.explanation + " Last value sent from this app.");
+          showCode(c.title + ": " + o.label, o.code, o.code.explanation + " Last value sent from this app.", mt);
         }
       });
       pills.add(pill);
@@ -806,13 +853,15 @@ public final class Main extends Activity {
     k.setGravity(Gravity.CENTER);
     final Ui.Surface s = new Ui.Surface(27, 5).colors(SURFACE_2, SURFACE_FOCUS);
     final Catalog.Code code = up ? st.up : st.down;
+    final Catalog.Manual manual = st.manual != null ? st.manual : code.manual;
+    final ManualTarget mt = new ManualTarget(st.title, "LED zero marker & behavior", code, manual, null, null, true);
     bindFocus(k, s, 1.1f, focused -> {
       if (focused) {
         lastContentFocus = k;
         String count = st.tally ? (prefs.anchored(profile)
             ? " The number is the level from factory 0, as sent from this app."
             : " The number counts the steps sent from this app.") : "";
-        showCode(code.label, code, st.explanation + count);
+        showCode(code.label, code, st.explanation + count, mt);
       }
     });
     k.setOnClickListener(v -> step(st, up, s, value));
@@ -862,11 +911,12 @@ public final class Main extends Activity {
     final TextView run = oneLine(text(this, runText(p), 12, TEXT_3, REGULAR));
     card.addView(run, margins(lp(MATCH, WRAP), 0, dp(14), 0, 0));
     final Ui.Surface s = new Ui.Surface(20, 5).colors(SURFACE_2, SURFACE_FOCUS);
+    final ManualTarget mt = new ManualTarget(p.title, "Steps, LEDs & what changes", null, p.manual, null, p, true);
     bindFocus(card, s, 1.035f, focused -> {
       run.setTextColor(focused ? ACCENT : TEXT_3);
       if (focused) {
         lastContentFocus = card;
-        showDetail(p.title, p.steps.size() + " codes", p.explanation);
+        showDetail(p.title, p.steps.size() + " codes", p.explanation, mt);
       }
     });
     card.setOnClickListener(v -> runPreset(p, s, chips, run));
@@ -914,10 +964,12 @@ public final class Main extends Activity {
         k.setId(View.generateViewId());
         k.setGravity(Gravity.CENTER);
         final Ui.Surface s = new Ui.Surface(16, 5).colors(SURFACE, SURFACE_FOCUS);
+        final String labelTitle = code.label.equals("–") ? "Dash" : "Digit " + code.label;
+        final ManualTarget mt = new ManualTarget(labelTitle, "Usage & notes", code, code.manual, null, null, true);
         bindFocus(k, s, 1.08f, focused -> {
           if (focused) {
             lastContentFocus = k;
-            showCode(code.label.equals("–") ? "Dash" : "Digit " + code.label, code, code.explanation);
+            showCode(labelTitle, code, code.explanation, mt);
           }
         });
         k.setOnClickListener(v -> send(code, code.label.equals("–") ? "Dash" : "Digit " + code.label, s));
@@ -943,11 +995,12 @@ public final class Main extends Activity {
     final TextView go = text(this, "Start  ›", 14, TEXT_3, MEDIUM);
     card.addView(go);
     final Ui.Surface s = new Ui.Surface(20, 5).colors(SURFACE_2, SURFACE_FOCUS);
+    final ManualTarget mt = new ManualTarget(pt.title, "Mapped keys & exit", null, pt.manual, null, null, true);
     bindFocus(card, s, 1.025f, focused -> {
       go.setTextColor(focused ? ACCENT : TEXT_3);
       if (focused) {
         lastContentFocus = card;
-        showDetail(pt.title, "Arrows · OK · Back · Play", pt.explanation);
+        showDetail(pt.title, "Arrows · OK · Back · Play", pt.explanation, mt);
       }
     });
     card.setOnClickListener(v -> startPass());
@@ -1408,6 +1461,181 @@ public final class Main extends Activity {
     return r;
   }
 
+  // --- manual reference --------------------------------------------------------------------------
+
+  private ManualTarget activeManualTarget() {
+    if (focusedManual != null) return focusedManual;
+    if (lastCategoryManual != null) return lastCategoryManual;
+    Catalog.Category cat = profile.categories.get(Math.max(0, categoryIndex));
+    return new ManualTarget(cat.title + " — Manual reference",
+        profile.shortName + " · " + cat.title + " LED & command guide",
+        null, null, null, null, false);
+  }
+
+  private void openManual(ManualTarget mt) {
+    showOverlay(Layer.MANUAL, buildManual(mt), true);
+    View f = firstFocusable(overlay);
+    if (f != null) f.requestFocus();
+  }
+
+  private View buildManual(ManualTarget mt) {
+    FrameLayout layerView = new FrameLayout(this);
+    layerView.setBackground(new Ui.Backdrop());
+    LinearLayout c = col(this);
+    c.setPadding(dp(48), dp(26), dp(48), dp(20));
+    c.setClipToPadding(false);
+
+    LinearLayout head = row(this);
+    head.setGravity(Gravity.TOP);
+    LinearLayout titles = col(this);
+    titles.addView(eyebrow(this, profile.name + "  ·  Full reference from manual"));
+    titles.addView(text(this, mt.title, 27, TEXT, LIGHT), margins(lp(WRAP, WRAP), 0, dp(6), 0, 0));
+    if (mt.code != null) {
+      LinearLayout metaRow = row(this);
+      if (mt.code.led != 0) {
+        metaRow.addView(new Ui.Led(this, mt.code.led), margins(lp(dp(14), dp(14)), 0, 0, dp(7), 0));
+        metaRow.addView(text(this, mt.code.ledName + " LED", 12.5f, TEXT_2, MEDIUM),
+            margins(lp(WRAP, WRAP), 0, 0, dp(10), 0));
+      }
+      metaRow.addView(hexBadge(mt.code), margins(lp(WRAP, WRAP), 0, 0, dp(10), 0));
+      if (mt.code.caption != null && !mt.code.caption.isEmpty()) {
+        metaRow.addView(oneLine(text(this, mt.code.caption, 13, TEXT_3, REGULAR)), lp(WRAP, WRAP));
+      }
+      titles.addView(metaRow, margins(lp(WRAP, WRAP), 0, dp(8), 0, 0));
+    }
+    head.addView(titles, lp(0, WRAP, 1f));
+    LinearLayout done = chip(R.drawable.ic_check, "Done", false, null);
+    done.setOnClickListener(v -> closeOverlay());
+    head.addView(done, margins(lp(WRAP, WRAP), dp(16), 0, 0, 0));
+    c.addView(head);
+
+    ScrollView sv = new ScrollView(this);
+    sv.setVerticalScrollBarEnabled(false);
+    sv.setClipToPadding(false);
+    sv.setVerticalFadingEdgeEnabled(true);
+    sv.setFadingEdgeLength(dp(22));
+    sv.setPadding(dp(10), dp(4), dp(10), dp(8));
+    LinearLayout body = col(this);
+
+    if (mt.manual != null) {
+      body.addView(manualSectionCard("What it does", mt.manual.effect, ACCENT), lp(MATCH, WRAP));
+      body.addView(manualSectionCard("How the device shows it", mt.manual.feedback, TEXT_2),
+          margins(lp(MATCH, WRAP), 0, dp(4), 0, 0));
+      if (mt.manual.notes != null) {
+        body.addView(manualSectionCard("Notes & model differences", mt.manual.notes, TEXT_3),
+            margins(lp(MATCH, WRAP), 0, dp(4), 0, 0));
+      }
+      if (mt.choice != null) {
+        TextView eb = eyebrow(this, "All options in " + mt.choice.title);
+        eb.setPadding(dp(9), dp(14), 0, dp(6));
+        body.addView(eb);
+        addTwoColumnCards(body, mt.choice.options.size(), i -> {
+          Catalog.Option o = mt.choice.options.get(i);
+          boolean active = mt.code != null && o.code.pair() == mt.code.pair();
+          String txt = o.code.manual != null
+              ? o.code.manual.effect + "\n\nLED: " + o.code.manual.feedback
+              : o.code.explanation;
+          return manualItemCard(o.label, o.code, txt, active);
+        });
+      }
+      if (mt.preset != null) {
+        TextView eb = eyebrow(this, "Sequence steps (" + mt.preset.steps.size() + " codes)");
+        eb.setPadding(dp(9), dp(14), 0, dp(6));
+        body.addView(eb);
+        addTwoColumnCards(body, mt.preset.steps.size(), i -> {
+          Catalog.Step st = mt.preset.steps.get(i);
+          String pause = st.pauseAfterMs > 800L ? "  ·  waits " + (st.pauseAfterMs / 1000L) + " s" : "";
+          String txt = st.code.manual != null
+              ? st.code.manual.effect + "\n\nLED: " + st.code.manual.feedback
+              : st.code.explanation;
+          return manualItemCard((i + 1) + ". " + st.label + pause, st.code, txt, false);
+        });
+      }
+    } else {
+      Catalog.Category cat = profile.categories.get(Math.max(0, categoryIndex));
+      TextView eb = eyebrow(this, cat.title + " · Commands & LED indicators");
+      eb.setPadding(dp(9), dp(8), 0, dp(6));
+      body.addView(eb);
+      List<Catalog.Control> list = new ArrayList<>();
+      for (Catalog.Control ctl : cat.controls) {
+        if (!(ctl instanceof Catalog.Note)) list.add(ctl);
+      }
+      addTwoColumnCards(body, list.size(), i -> {
+        Catalog.Control ctl = list.get(i);
+        Catalog.Code code = ctl instanceof Catalog.Action ? ((Catalog.Action) ctl).code : null;
+        StringBuilder sb = new StringBuilder();
+        if (ctl.manual != null) {
+          sb.append(ctl.manual.effect).append("\n\nShows: ").append(ctl.manual.feedback);
+          if (ctl.manual.notes != null) sb.append("\n\n").append(ctl.manual.notes);
+        } else {
+          sb.append(ctl.explanation);
+        }
+        return manualItemCard(ctl.title, code, sb.toString(), false);
+      });
+    }
+
+    sv.addView(body, new FrameLayout.LayoutParams(MATCH, WRAP));
+    c.addView(sv, margins(lp(MATCH, 0, 1f), -dp(15), dp(14), -dp(15), 0));
+    c.addView(oneLine(text(this, "Press Back or OK on Done to return.", 12, TEXT_3, REGULAR)),
+        margins(lp(MATCH, WRAP), 0, dp(8), 0, 0));
+    layerView.addView(c, new FrameLayout.LayoutParams(MATCH, MATCH));
+    return layerView;
+  }
+
+  private interface CardFactory {
+    View create(int index);
+  }
+
+  private void addTwoColumnCards(LinearLayout body, int count, CardFactory factory) {
+    for (int i = 0; i < count; i += 2) {
+      LinearLayout r = new LinearLayout(this);
+      r.setOrientation(LinearLayout.HORIZONTAL);
+      for (int k = 0; k < 2; k++) {
+        r.addView(i + k < count ? factory.create(i + k) : new View(this), lp(0, MATCH, 1f));
+      }
+      body.addView(r, lp(MATCH, WRAP));
+    }
+  }
+
+  private TextView hexBadge(Catalog.Code code) {
+    TextView hex = text(this, String.format(Locale.US, "%02X %02X", code.addr, code.cmd), 12, TEXT_3, MONO);
+    hex.setPadding(dp(8), dp(3), dp(8), dp(4));
+    hex.setBackground(round(SURFACE_2, 8));
+    return hex;
+  }
+
+  private View manualSectionCard(String heading, String bodyText, int headingColor) {
+    LinearLayout card = col(this);
+    card.setId(View.generateViewId());
+    card.setPadding(dp(22), dp(15), dp(22), dp(16));
+    TextView eb = text(this, heading.toUpperCase(Locale.US), 11, headingColor, MEDIUM);
+    eb.setLetterSpacing(0.16f);
+    card.addView(eb);
+    TextView body = text(this, bodyText, 14, TEXT, REGULAR);
+    body.setLineSpacing(Ui.px(4), 1f);
+    card.addView(body, margins(lp(MATCH, WRAP), 0, dp(8), 0, 0));
+    bindFocus(card, new Ui.Surface(16, 4).colors(SURFACE, SURFACE_FOCUS), 1.012f, null);
+    return card;
+  }
+
+  private View manualItemCard(String title, Catalog.Code code, String bodyText, boolean active) {
+    LinearLayout card = col(this);
+    card.setId(View.generateViewId());
+    card.setPadding(dp(18), dp(13), dp(18), dp(14));
+    LinearLayout top = row(this);
+    top.addView(oneLine(text(this, title, 14.5f, active ? ACCENT : TEXT, MEDIUM)), lp(0, WRAP, 1f));
+    if (code != null) top.addView(hexBadge(code), margins(lp(WRAP, WRAP), dp(10), 0, 0, 0));
+    card.addView(top);
+    TextView body = text(this, bodyText, 12.5f, TEXT_2, REGULAR);
+    body.setLineSpacing(Ui.px(3), 1f);
+    card.addView(body, margins(lp(MATCH, WRAP), 0, dp(7), 0, 0));
+    Ui.Surface s = new Ui.Surface(14, 4).colors(SURFACE, SURFACE_FOCUS)
+        .selectedStyle(alpha(ACCENT, 0.10f), alpha(ACCENT, 0.45f), false);
+    s.setSelected(active);
+    bindFocus(card, s, 1.015f, null);
+    return card;
+  }
+
   // --- settings ----------------------------------------------------------------------------------
 
   private void openSettings() {
@@ -1440,6 +1668,13 @@ public final class Main extends Activity {
     sv.setVerticalScrollBarEnabled(false);
     sv.setClipToPadding(false);
     LinearLayout body = col(this);
+
+    final ManualTarget mt = activeManualTarget();
+    body.addView(settingsEyebrow(mt.fromControl ? "This command" : "Device manual"));
+    String manualSub = mt.fromControl ? mt.title + " · " + mt.menuHint : mt.menuHint;
+    LinearLayout manualRow = settingsRow(R.drawable.ic_book, "Full reference from manual", manualSub, null);
+    manualRow.setOnClickListener(v -> openManual(mt));
+    body.addView(manualRow);
 
     body.addView(settingsEyebrow("Remote"));
     final String mac = sender.mac();

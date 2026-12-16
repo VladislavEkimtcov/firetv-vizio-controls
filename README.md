@@ -115,11 +115,10 @@ It shows up in *Your Apps* as **FireTV Vizio Controls**.
 | OK on a control | the remote sends that code. Hold OK on **−** or **+** to repeat |
 | ◀ from the controls | back to the categories |
 | ▲ from the top | the device picker, the code reference and settings |
-| ☰ Menu | settings: the remote, how codes are sent, device |
+| ☰ Menu | **Full reference from manual** for the focused control, plus settings (remote, sending, device) |
 | Back | cancels codes still going out; then back to the categories; then out |
 
-The panel at the bottom explains what the focused control does, with its NEC code. Next to it the
-status shows each code as it goes to the remote.
+The panel at the bottom explains what the focused control does, with its NEC code and a **☰ for more details** hint. Press **☰ Menu** › **Full reference from manual** for the manual's exact LED patterns, input cycles, beep cues, and model notes. Next to it the status shows each code as it goes to the remote.
 
 IR is one-way: the bar can't tell the app what it's set to. So the app shows **the last value it
 sent** (the dot on a setting) and **how many steps it sent** for each level, counted from the last

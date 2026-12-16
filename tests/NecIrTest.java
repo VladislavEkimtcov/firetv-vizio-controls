@@ -101,6 +101,7 @@ public final class NecIrTest {
           if (c instanceof Catalog.Note) continue;
           check(c instanceof Catalog.Action || controlIds.add(c.id), "duplicate control id " + p.id + "/" + c.id);
           if (!(c instanceof Catalog.Keypad)) text(c.explanation, 12, 165, p.id + "/" + c.id + " explanation");
+          checkManual(c.manual, p.id + "/" + c.id + " manual");
           if (c instanceof Catalog.Preset) {
             Catalog.Preset pr = (Catalog.Preset) c;
             check(pr.steps.size() >= 2, pr.id + " has steps");
@@ -117,6 +118,7 @@ public final class NecIrTest {
           check(known.contains(code.pair()), p.id + "/" + code.label + " " + code.hex() + " not in any " + folder + " capture");
           text(code.label, 1, 28, p.id + " label");
           text(code.explanation, 12, 165, p.id + "/" + code.label + " explanation");
+          checkManual(code.manual, p.id + "/" + code.label + " manual");
           check(!code.explanation.trim().equalsIgnoreCase(code.label.trim()), "explanation is not the label");
         }
       }
@@ -281,6 +283,13 @@ public final class NecIrTest {
   }
 
   // --- asserts ---------------------------------------------------------------------------------
+
+  private static void checkManual(Catalog.Manual m, String what) {
+    check(m != null, what + " missing");
+    text(m.effect, 12, 800, what + " effect");
+    text(m.feedback, 12, 1200, what + " feedback");
+    if (m.notes != null) text(m.notes, 10, 600, what + " notes");
+  }
 
   private static void text(String s, int min, int max, String what) {
     check(s != null && s.trim().length() >= min, what + " too short: " + s);
