@@ -1,17 +1,23 @@
 package io.github.vladislavekimtcov.vizioir;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -74,6 +80,8 @@ public final class Main extends Activity {
 
   private TextView pickerCancelBtn;
   private TextView pickerSubtitleView;
+  private EditText pickerSearchInput;
+  private TextView pickerSearchClearBtn;
   private LinearLayout pickerList;
   private View firstPickerRow;
   private View activePickerRow;
@@ -360,7 +368,72 @@ public final class Main extends Activity {
     pickerCancelBtn.setOnFocusChangeListener((v, focused) -> applyCardStyle(v, focused, false));
     pickerCancelBtn.setOnClickListener(v -> closePicker());
     topBar.addView(pickerCancelBtn);
-    overlay.addView(topBar, lpMatchWrap(0, 0, 0, dp(12)));
+    overlay.addView(topBar, lpMatchWrap(0, 0, 0, dp(10)));
+
+    LinearLayout searchRow = new LinearLayout(this);
+    searchRow.setOrientation(LinearLayout.HORIZONTAL);
+    searchRow.setGravity(Gravity.CENTER_VERTICAL);
+
+    pickerSearchInput = new EditText(this);
+    pickerSearchInput.setId(View.generateViewId());
+    pickerSearchInput.setHint("Search model, layout, or NEC address (e.g. M512a, 5.1, TV, 0x04)...");
+    pickerSearchInput.setHintTextColor(TEXT_SECONDARY);
+    pickerSearchInput.setTextColor(TEXT_PRIMARY);
+    pickerSearchInput.setTextSize(14f);
+    pickerSearchInput.setSingleLine(true);
+    pickerSearchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+    pickerSearchInput.setPadding(dp(16), dp(10), dp(16), dp(10));
+    applyCardStyle(pickerSearchInput, false, false);
+    pickerSearchInput.setOnFocusChangeListener(
+        (v, focused) -> applyCardStyle(v, focused, false));
+    pickerSearchInput.addTextChangedListener(new TextWatcher() {
+      @Override
+      public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+      @Override
+      public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+      @Override
+      public void afterTextChanged(Editable s) {
+        String q = s != null ? s.toString() : "";
+        pickerSearchClearBtn.setVisibility(q.trim().isEmpty() ? View.GONE : View.VISIBLE);
+        populatePickerList(q);
+      }
+    });
+    pickerSearchInput.setOnEditorActionListener((v, actionId, event) -> {
+      if (actionId == EditorInfo.IME_ACTION_SEARCH
+          || actionId == EditorInfo.IME_ACTION_DONE
+          || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+        hideKeyboard(pickerSearchInput);
+        if (firstPickerRow != null) {
+          firstPickerRow.requestFocus();
+        }
+        return true;
+      }
+      return false;
+    });
+    searchRow.addView(
+        pickerSearchInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+    pickerSearchClearBtn = makeHeaderButton("Clear");
+    pickerSearchClearBtn.setVisibility(View.GONE);
+    pickerSearchClearBtn.setOnFocusChangeListener(
+        (v, focused) -> applyCardStyle(v, focused, false));
+    pickerSearchClearBtn.setOnClickListener(v -> {
+      pickerSearchInput.setText("");
+      pickerSearchInput.requestFocus();
+    });
+    LinearLayout.LayoutParams clearLp = new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    clearLp.setMargins(dp(8), 0, 0, 0);
+    searchRow.addView(pickerSearchClearBtn, clearLp);
+
+    pickerSearchInput.setNextFocusRightId(pickerSearchClearBtn.getId());
+    pickerSearchClearBtn.setNextFocusLeftId(pickerSearchInput.getId());
+    pickerSearchInput.setNextFocusUpId(pickerCancelBtn.getId());
+    pickerCancelBtn.setNextFocusDownId(pickerSearchInput.getId());
+
+    overlay.addView(searchRow, lpMatchWrap(0, 0, 0, dp(10)));
 
     ScrollView pickerScroll = new ScrollView(this);
     pickerScroll.setFillViewport(true);
@@ -374,12 +447,24 @@ public final class Main extends Activity {
     return overlay;
   }
 
-  private void populatePickerList() {
+  private void populatePickerList(String query) {
     pickerList.removeAllViews();
     firstPickerRow = null;
     activePickerRow = null;
 
-    for (VizioCodes.Profile profile : VizioCodes.PROFILES) {
+    List<VizioCodes.Profile> matches = VizioCodes.filterProfiles(query);
+    if (matches.isEmpty()) {
+      TextView empty = new TextView(this);
+      empty.setText("No Vizio models match \"" + query.trim() + "\". Clear search to see all models.");
+      empty.setTextColor(TEXT_SECONDARY);
+      empty.setTextSize(14f);
+      empty.setPadding(dp(18), dp(18), dp(18), dp(18));
+      applyCardStyle(empty, false, false);
+      pickerList.addView(empty, lpMatchWrap(0, dp(4), 0, dp(8)));
+      return;
+    }
+
+    for (VizioCodes.Profile profile : matches) {
       boolean isCurrent = !firstLoadPicker && profile.id.equals(activeProfile.id);
       View row = makePickerRow(profile, isCurrent);
       if (firstPickerRow == null) {
@@ -389,6 +474,12 @@ public final class Main extends Activity {
         activePickerRow = row;
       }
       pickerList.addView(row, lpMatchWrap(0, 0, 0, dp(8)));
+    }
+
+    if (firstPickerRow != null) {
+      firstPickerRow.setNextFocusUpId(pickerSearchInput.getId());
+      pickerSearchInput.setNextFocusDownId(firstPickerRow.getId());
+      pickerSearchClearBtn.setNextFocusDownId(firstPickerRow.getId());
     }
   }
 
@@ -443,7 +534,8 @@ public final class Main extends Activity {
         ? "Select your Vizio soundbar or equipment to load its NEC IR commands (changeable anytime from Device in the top bar)"
         : "Select a Vizio soundbar, TV, or Blu-Ray profile (Press Back to keep " + activeProfile.shortName + ")");
     pickerCancelBtn.setVisibility(firstLoad ? View.GONE : View.VISIBLE);
-    populatePickerList();
+    pickerSearchInput.setText("");
+    populatePickerList("");
 
     mainContainer.setVisibility(View.GONE);
     guideOverlay.setVisibility(View.GONE);
@@ -456,6 +548,7 @@ public final class Main extends Activity {
   }
 
   private void closePicker() {
+    hideKeyboard(pickerSearchInput);
     pickerOverlay.setVisibility(View.GONE);
     mainContainer.setVisibility(View.VISIBLE);
     View target = lastMainFocus != null ? lastMainFocus : deviceBtn;
@@ -465,6 +558,7 @@ public final class Main extends Activity {
   }
 
   private void onProfileSelected(VizioCodes.Profile profile) {
+    hideKeyboard(pickerSearchInput);
     getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         .edit()
         .putString(PREF_PROFILE_ID, profile.id)
@@ -474,6 +568,14 @@ public final class Main extends Activity {
     mainContainer.setVisibility(View.VISIBLE);
     if (firstControlCard != null) {
       firstControlCard.requestFocus();
+    }
+  }
+
+  private void hideKeyboard(View v) {
+    if (v == null) return;
+    InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+    if (imm != null) {
+      imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
     }
   }
 

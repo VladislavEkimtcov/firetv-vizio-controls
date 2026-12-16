@@ -1,8 +1,10 @@
 package io.github.vladislavekimtcov.vizioir;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Multi-device Vizio 38 kHz NEC IR command catalog (Flipper-IRDB verified).
@@ -906,6 +908,30 @@ public final class VizioCodes {
       if (p.id.equals(id)) return p;
     }
     return null;
+  }
+
+  /** Returns all profiles matching every whitespace-separated token in query (case-insensitive). */
+  public static List<Profile> filterProfiles(String query) {
+    if (query == null || query.trim().isEmpty()) {
+      return PROFILES;
+    }
+    String[] tokens = query.trim().toLowerCase(Locale.US).split("\\s+");
+    List<Profile> matches = new ArrayList<>();
+    for (Profile p : PROFILES) {
+      String haystack = (p.name + " " + p.shortName + " " + p.id + " " + p.category + " "
+          + p.testedStatus + " " + p.summary).toLowerCase(Locale.US);
+      boolean allMatch = true;
+      for (String token : tokens) {
+        if (!haystack.contains(token)) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (allMatch) {
+        matches.add(p);
+      }
+    }
+    return Collections.unmodifiableList(matches);
   }
 
   private VizioCodes() {}

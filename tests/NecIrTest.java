@@ -56,6 +56,16 @@ public final class NecIrTest {
     assertEq(VizioCodes.M512A_H6, VizioCodes.findProfile("m512a_h6"), "findProfile(m512a_h6)");
     assertEq(null, VizioCodes.findProfile("missing"), "findProfile(missing)");
 
+    // Verify profile search filtering.
+    assertEq(VizioCodes.PROFILES.size(), VizioCodes.filterProfiles("").size(), "empty filter");
+    assertEq(VizioCodes.PROFILES.size(), VizioCodes.filterProfiles("   ").size(), "blank filter");
+    assertEq(1, VizioCodes.filterProfiles("m512a").size(), "search m512a");
+    assertEq(VizioCodes.M512A_H6, VizioCodes.filterProfiles("m512a").get(0), "search m512a match");
+    assertEq(2, VizioCodes.filterProfiles("v51").size(), "search v51 matches M512a/V51x and V51");
+    assertEq(1, VizioCodes.filterProfiles("0x04").size(), "search 0x04 matches Vizio TV");
+    assertEq(VizioCodes.VIZIO_TV, VizioCodes.filterProfiles("0x04").get(0), "search 0x04 match");
+    assertEq(0, VizioCodes.filterProfiles("nonexistent-xyz").size(), "search miss");
+
     Set<String> profileIds = new HashSet<>();
     int totalCodes = 0;
     for (VizioCodes.Profile profile : VizioCodes.PROFILES) {

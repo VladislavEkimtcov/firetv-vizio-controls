@@ -11,7 +11,7 @@ Standalone no-root Fire TV D-pad app for sending 38 kHz NEC IR commands to Vizio
 - **Vizio Blu-Ray (VBR220 / VBR333)** — `NEC 0x00` (*Unverified on hardware, Flipper-IRDB*).
 
 ## Features
-- **First-load equipment chooser + header switcher (`Device` button):** presents the soundbar/equipment choice on first launch and lets you change models anytime from the top bar.
+- **First-load equipment chooser + search + header switcher (`Device` button):** presents the soundbar/equipment choice on first launch with live search filtering (by model, layout, or NEC address) and lets you change models anytime from the top bar.
 - **Instant Blast mode (default):** fires `instant_blast` (`{"InstantFire":[...]}`) immediately when you press OK—no button table edits.
 - **Flash Power fallback mode (`Menu` key or top-right button):** maps the selected command onto the remote's `Power` slot (or maps up to 4 preset codes onto `Power`, `Mute`, `Vol+`, `Vol-`), omitting `BT_KEYPRESS` on `Power` so pressing it does not toggle the TV.
 - **What This IR Emission Does panel (always visible at the bottom):** updates as you navigate with the D-pad to show the full plain-English explanation, category, and NEC hex code(s) for every preset, IR command, and header control.
