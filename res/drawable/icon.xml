@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#FF111827" android:pathData="M0,0h48v48h-48z" />
+    <!-- Soundbar + speaker cone + IR waves -->
+    <path android:fillColor="#FFF59E0B"
+        android:pathData="M8,20h10l9,-7v22l-9,-7H8z" />
+    <path android:strokeColor="#FF38BDF8" android:strokeWidth="2.6" android:strokeLineCap="round"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M31.5,18.5c3,3 3,8 0,11M35.5,14.5c5,5 5,14 0,19" />
+</vector>
