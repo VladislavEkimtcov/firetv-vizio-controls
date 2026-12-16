@@ -420,7 +420,7 @@ public final class Main extends Activity {
     View killCard = makeCard(
         KILL_TITLE,
         "Direct EQ + Virtual:X Off + TruVolume Off + Night Off",
-        KILL_BADGE,
+        "4 codes",
         "One-Click Preset · " + KILL_BADGE,
         KILL_EXPLANATION,
         true,
@@ -430,8 +430,8 @@ public final class Main extends Activity {
 
     View cleanCard = makeCard(
         CLEAN_TITLE,
-        "Reset Audio (zeros trims) → Kill Processing → EcoPwr Off → Info",
-        CLEAN_BADGE,
+        "Reset Audio → Kill Processing → EcoPwr Off → Info",
+        "7 codes",
         "One-Click Preset · " + CLEAN_BADGE,
         CLEAN_EXPLANATION,
         true,
