@@ -8,6 +8,8 @@ Standalone no-root Fire TV app for sending Vizio M512a-H6 / V51x-J6 38 kHz NEC I
 - **One-click presets:**
   - *Kill All Processing (4-step):* `EQ_DIRECT` (`0x8C`), `VRTX_OFF` (`0xA3`), `TRUVOL_OFF` (`0x42`), `NIGHT_OFF` (`0x62`).
   - *Clean Slate + Kill Processing:* `RST_AUDIO` (`0x80`) → 2 s → `EQ_DIRECT` → `VRTX_OFF` → `TRUVOL_OFF` → `NIGHT_OFF` → `ECOPWR_OFF` (`0x27`) → `INFO` (`0x1B`).
+- **What This IR Emission Does area (always visible at the bottom):** updates as you navigate with the D-pad to show the full plain-English explanation, category, and NEC hex code(s) for every preset, IR command, and mode toggle.
+- **IR Guide (`IR Guide` button in header):** read-only scrollable reference listing every preset and all 47 NEC commands with their full explanations.
 - Full manual EQ, level trims, surround/height topology, input switching, and power/LED controls.
 
 ## Build, test, install

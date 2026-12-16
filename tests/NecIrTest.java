@@ -44,7 +44,7 @@ public final class NecIrTest {
         NecIr.stateSwitchJson(),
         "stateSwitchJson");
 
-    // 6. Verify Vizio catalog has unique command bytes & expected key codes.
+    // 6. Verify Vizio catalog has unique command bytes & complete explanations for every code.
     Set<Integer> seenCmds = new HashSet<>();
     int count = 0;
     for (VizioCodes.Section sec : VizioCodes.SECTIONS) {
@@ -52,6 +52,13 @@ public final class NecIrTest {
         count++;
         assertEq(0x00, c.addr, "addr for " + c.id);
         assertTrue(seenCmds.add(c.cmd), "duplicate cmd for " + c.id);
+        assertTrue(c.label != null && !c.label.trim().isEmpty(), "label for " + c.id);
+        assertTrue(c.detail != null && !c.detail.trim().isEmpty(), "detail for " + c.id);
+        assertTrue(
+            c.explanation != null
+                && c.explanation.trim().length() >= 25
+                && !c.explanation.trim().equals(c.label.trim()),
+            "explanation for " + c.id);
       }
     }
     assertTrue(count >= 40, "expected >=40 Vizio codes, got " + count);
