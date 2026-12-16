@@ -15,8 +15,8 @@ import java.util.Map;
  * <p>Vizio has used one NEC command map for its sound bars (address 0x00) since about 2015 and one
  * for its TVs (address 0x04) since the VX era, so a family lists every model we know shares the
  * codes. Codes come from Lucaslhm/Flipper-IRDB (CC0); tests/irdb holds the source captures and
- * NecIrTest checks every code here against them. Only the 2020+ 5.1 family has been tested on
- * real hardware (a Vizio M512a-H6). No Android dependencies, so the host tests can load it.
+ * NecIrTest checks every code here against them. Tested on real hardware: the 2020+ 5.1 family (a
+ * Vizio M512a-H6) and the compact family (an SB3821-D6). No Android dependencies, so the host tests can load it.
  */
 public final class Catalog {
   private Catalog() {}
@@ -709,10 +709,10 @@ public final class Catalog {
       Kind.SOUNDBAR,
       "Compact & older bars (XRS321 remote)",
       "Compact bar",
-      null,
+      "SB3821-D6",
       "2.0 / 2.1 bars whose small remote has toggle buttons (TVOL, TSHD, BASS, TREBLE), and VHT bars.",
-      "Codes: Flipper-IRDB captures of the SB362An-F6, the XRS321-C remote and a VHT bar. Not yet confirmed on hardware.",
-      Arrays.asList("SB362An-F6", "SB3220n-F6", "SB2020n-G6", "SB2020n-H6", "SB3821-C6", "SB3821-D6", "SB3830-C6",
+      "Codes: Flipper-IRDB captures of the SB362An-F6, the XRS321-C remote and a VHT bar. Tested on an SB3821-D6.",
+      Arrays.asList("SB3821-D6", "SB3821-C6", "SB362An-F6", "SB3220n-F6", "SB2020n-G6", "SB2020n-H6", "SB3830-C6",
           "S3821w-C0", "S4220w-E4", "S2120w-E0", "S2920w-C0", "VHT215", "VHT510"),
       "soundbar sound bar 2.0 2.1 xrs321 xrs321-c xrs321n xrs320 toggle",
       0x00,

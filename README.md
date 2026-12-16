@@ -65,7 +65,7 @@ number on first launch; it's on a label on the back or underneath.
 | **M-Series, V-Series & Elevate 5.1** (5.1, 5.1.2, 5.1.4) | M512a-H6, M51a-H6, M51ax-J6, V51-H6, V51x-J6, P514a-H6 (Elevate), M512E-K6, SV510X-0806, SL512X-0806, SB36512-F6, SB46514-F6, SB36514-G6 | **Tested on an M512a-H6** |
 | **V-Series & M-Series 2.1** | V21-H8, V21d-J8, V21x-J8, M21d-H8, M215a-J6 | Same codes, not yet confirmed |
 | **SB-series 5.1 & 2.1 (2015–2019)**, XRS500 / XRS551 remotes | SB3651-E6, SB4051-C0, SB4051-D5, SB3851-C0, SB3851-D0, SB4551-D5, SB4451-C0, SB3621n-E8, SB3621n-F8, SB3251n-E0, SB3830-D0, SB3820-C6, SB2821-D6, SB2920-C6, S4251w-B4, S4221w-C4, S3851w-D4 | Not yet confirmed |
-| **Compact & older bars**, XRS321 remote (toggle buttons) | SB362An-F6, SB3220n-F6, SB2020n-G6, SB2020n-H6, SB3821-C6, SB3821-D6, SB3830-C6, S3821w-C0, S4220w-E4, S2120w-E0, S2920w-C0, VHT215, VHT510 | Not yet confirmed |
+| **Compact & older bars**, XRS321 remote (toggle buttons) | SB3821-D6, SB3821-C6, SB362An-F6, SB3220n-F6, SB2020n-G6, SB2020n-H6, SB3830-C6, S3821w-C0, S4220w-E4, S2120w-E0, S2920w-C0, VHT215, VHT510 | **Tested on an SB3821-D6** |
 | **Vizio TVs** (SmartCast and older: D, E, M, P, V-Series, OLED, Quantum) | V405-H19, V705-G1, M70Q6-J03, D43-C1, E70U-D3, E190VA, VX32L and the rest | Not yet confirmed |
 | **Vizio Blu-ray players** | VBR220, VBR333 | Not yet confirmed |
 
@@ -84,7 +84,7 @@ what worked, and it'll be marked tested.
 - Line of sight from the remote to the Vizio device, as with its own remote.
 
 Tested on a Fire TV Edition TV (AFTHY7ABBA, Fire OS 8.1) with an Alexa Voice Remote
-(PID 0x0424) against a Vizio M512a-H6. The underlying method is also known to work on a Fire TV
+(PID 0x0424) against a Vizio M512a-H6 and a Vizio SB3821-D6. The underlying method is also known to work on a Fire TV
 Stick 4K Max ([firetv-remote-tricks](https://github.com/jsltodo-jpg/firetv-remote-tricks)).
 
 ## Install

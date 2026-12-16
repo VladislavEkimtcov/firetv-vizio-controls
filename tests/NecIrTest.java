@@ -78,7 +78,13 @@ public final class NecIrTest {
       check(eq(Catalog.findProfile(p.id), p), "findProfile(" + p.id + ")");
       check(!p.models.isEmpty(), p.id + " lists models");
       check(!p.categories.isEmpty(), p.id + " has categories");
-      if (p.tested()) tested++;
+      if (p.tested()) {
+        tested++;
+        check(p.models.contains(p.testedOn), p.id + " lists its tested model " + p.testedOn);
+        check(p.source.contains(p.testedOn), p.id + " source names its tested model");
+      } else {
+        check(!p.source.contains("Tested"), p.id + " source must not claim a test");
+      }
       text(p.summary, 20, 120, p.id + " summary");
       text(p.source, 20, 160, p.id + " source");
 
@@ -124,8 +130,9 @@ public final class NecIrTest {
       }
       check(hasPass == !p.keys.isEmpty(), p.id + ": pass-through card iff keys");
     }
-    eq(1, tested, "exactly one family is marked tested");
-    check(Catalog.BAR_51.tested() && Catalog.BAR_51.testedOn.equals("M512a-H6"), "tested on M512a-H6");
+    eq(2, tested, "families marked tested");
+    eq("M512a-H6", Catalog.BAR_51.testedOn, "5.1 family tested on");
+    eq("SB3821-D6", Catalog.BAR_COMPACT.testedOn, "compact family tested on");
 
     // The codes the app is for, by name in the source files.
     Map<String, Set<Integer>> bars = irdb.get("SoundBars");
